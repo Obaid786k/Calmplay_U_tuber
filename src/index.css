@@ -1,0 +1,376 @@
+@import "tailwindcss";
+@import "@fontsource-variable/plus-jakarta-sans";
+@import "./tokens.css";
+
+/* Map design-system tokens to Tailwind utilities: bg-panel, text-ink-muted, border-line … */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-muted: var(--ink-muted);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-on-primary: var(--on-primary);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-soft-ink: var(--primary-soft-ink);
+  --color-primary-2: var(--primary-2);
+  --color-primary-2-soft: var(--primary-2-soft);
+  --color-primary-2-soft-ink: var(--primary-2-soft-ink);
+  --color-secondary: var(--secondary);
+  --color-secondary-soft: var(--secondary-soft);
+  --color-secondary-soft-ink: var(--secondary-soft-ink);
+  --color-secondary-2: var(--secondary-2);
+  --color-secondary-2-soft: var(--secondary-2-soft);
+  --color-secondary-2-soft-ink: var(--secondary-2-soft-ink);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-focus: var(--focus);
+  --font-sans: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --shadow-float: var(--shadow-float);
+  --shadow-player: var(--shadow-player);
+}
+
+@layer base {
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+:root { --ease: cubic-bezier(.2, .7, .2, 1); }
+button { font: inherit; cursor: pointer; color: inherit; }
+input { font: inherit; color: inherit; }
+input::placeholder { color: var(--ink-muted); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+a { color: var(--primary-soft-ink); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* Paper only: a soft dot grid in the main (middle) area around the player. */
+[data-theme="paper"] main {
+  background-color: var(--bg);
+  background-image: radial-gradient(circle, #D2CCBF 0.9px, transparent 1.1px);
+  background-size: 10px 10px;
+  background-position: 0 0;
+}
+/* History and Settings live in the same <main>: a plain page keeps their text easy to read. */
+[data-theme="paper"] main:has(#history-title, #settings-title) {
+  background-image: none;
+}
+
+}
+
+/* Thin, quiet scrollbars for the panels */
+.scroll-y { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+
+/* Component classes live in a layer so Tailwind utilities (hidden, lg:flex …) can override them. */
+@layer components {
+/* ---------- Icon buttons (design system: IconButton) ----------
+   One colour language for every button:
+     primary   (.ib-primary)  the main action of a group — solid primary (Next, Add to queue)
+     secondary (.ib-sec)      other actions inside a group — secondary-coloured icon
+     toggles   ([aria-pressed]) OFF = grey, faded icon · ON = solid secondary + soft ring
+   aria-pressed is the single source of truth, so a toggle can never look on while it's off. */
+.ib {
+  --size: 36px;
+  width: var(--size); height: var(--size); flex: 0 0 auto;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 10px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink-2);
+  transition: background-color .18s var(--ease), color .18s var(--ease), border-color .18s var(--ease),
+    box-shadow .2s var(--ease), transform .12s var(--ease);
+}
+.ib:hover { background: var(--surface-raised); color: var(--ink); --icon-tone: .24; }
+.ib:active:not(:disabled) { transform: scale(.93); }
+.ib:disabled { opacity: .4; cursor: not-allowed; }
+.ib-md { --size: 44px; border-radius: 12px; }
+.ib-sm { --size: 28px; border-radius: 8px; }
+.ib-ghost { background: transparent; border-color: transparent; }
+.ib-sec { color: var(--secondary-soft-ink); }
+.ib-sec:hover:not(:disabled) { background: var(--secondary-soft); color: var(--secondary-soft-ink); }
+.ib[aria-pressed="false"] { color: var(--ink-muted); --icon-tone: .08; }
+.ib[aria-pressed="false"]:hover { color: var(--ink-2); --icon-tone: .16; }
+.ib[aria-pressed="true"], .ib-on {
+  background: var(--secondary); border-color: var(--secondary); color: var(--on-secondary); --icon-tone: .38;
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--secondary) 24%, transparent);
+}
+.ib[aria-pressed="true"]:hover, .ib-on:hover {
+  background: var(--secondary); color: var(--on-secondary);
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--secondary) 32%, transparent);
+}
+.ib-primary, .ib-primary:hover { background: var(--primary); border-color: var(--primary); color: var(--on-primary); --icon-tone: .28; }
+.ib-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); box-shadow: 0 4px 14px -4px color-mix(in oklab, var(--primary) 60%, transparent); }
+.ib-danger { background: transparent; border-color: transparent; color: var(--danger); }
+.ib-danger:hover { background: var(--danger-soft); color: var(--danger); }
+
+/* ---------- Buttons ---------- */
+.btn {
+  height: 40px; padding: 0 16px; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  font-size: 13px; font-weight: 600;
+  transition: background-color .18s var(--ease), border-color .18s var(--ease), color .18s var(--ease),
+    box-shadow .2s var(--ease), transform .12s var(--ease);
+}
+.btn:hover { background: var(--surface-raised); }
+.btn:active:not(:disabled) { transform: scale(.97); }
+.btn-primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); font-weight: 700; --icon-tone: .28; }
+.btn-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+.btn-ghost { background: transparent; border-color: transparent; color: var(--ink-2); }
+.btn-ghost:hover { background: var(--surface-raised); color: var(--ink); }
+.btn-danger { background: transparent; border-color: var(--danger); color: var(--danger); }
+.btn-danger:hover { background: var(--danger-soft); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+
+/* ---------- Rail items ---------- */
+.rail-item {
+  width: 56px; padding: 8px 0 6px; border: 0; border-radius: 12px; background: transparent;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  font-size: 11px; font-weight: 600; color: var(--ink-muted);
+  transition: background-color .18s var(--ease), color .18s var(--ease), transform .12s var(--ease);
+}
+.rail-item:active { transform: scale(.95); }
+.rail-item:hover { background: var(--surface); color: var(--ink); --icon-tone: .24; }
+.rail-item[aria-current="true"] { background: var(--primary-2-soft); color: var(--primary-2-soft-ink); --icon-tone: .34; }
+
+/* ---------- Inputs inside the split box ---------- */
+.field { border: 1px solid transparent; transition: border-color .15s, background .15s; }
+.field:focus-within { border-color: var(--primary-2); background: color-mix(in oklab, var(--surface) 70%, var(--bg)); }
+.text-input {
+  height: 40px; width: 100%; box-sizing: border-box; padding: 0 12px; border-radius: 10px;
+  background: var(--bg); border: 1px solid var(--line-strong); outline: none; color: var(--ink); font-size: 13px;
+}
+.text-input:focus { border-color: var(--primary-2); }
+kbd {
+  font-family: inherit; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 6px;
+  background: var(--surface-raised); color: var(--ink-muted);
+}
+
+/* ---------- Video rows ---------- */
+.row { transition: background .15s; }
+.row:hover { background: var(--surface); }
+.thumb .po { opacity: 0; transition: opacity .15s; }
+.thumb:hover .po, .thumb:focus-visible .po { opacity: 1; }
+
+/* ---------- Badges ---------- */
+.badge { display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 7px; border-radius: 6px; font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; }
+.badge-playing { background: var(--secondary-soft); color: var(--secondary-soft-ink); border-radius: 999px; }
+.badge-next, .badge-live { background: var(--secondary-2-soft); color: var(--secondary-2-soft-ink); }
+.badge-count { min-width: 20px; justify-content: center; padding: 0 6px; background: var(--primary-soft); color: var(--primary-soft-ink); border-radius: 999px; }
+
+/* ---------- Switch (ON = the same secondary as toggle buttons) ---------- */
+.switch { flex: 0 0 38px; height: 22px; border-radius: 11px; background: var(--line-strong); display: flex; align-items: center; padding: 0 3px; box-sizing: border-box; transition: background-color .2s var(--ease), box-shadow .2s var(--ease); }
+.switch > span { width: 16px; height: 16px; border-radius: 50%; background: var(--ink-muted); transition: transform .22s cubic-bezier(.3, .7, .3, 1.25), background-color .2s var(--ease); }
+[aria-checked="true"] > .switch { background: var(--secondary); box-shadow: 0 0 0 3px color-mix(in oklab, var(--secondary) 20%, transparent); }
+[aria-checked="true"] > .switch > span { transform: translateX(16px); background: var(--on-secondary); }
+
+/* ---------- Segmented control (selected = secondary, like toggles) ---------- */
+.seg { display: grid; gap: 4px; padding: 3px; border-radius: 11px; background: var(--surface); border: 1px solid var(--line); }
+.seg > button {
+  height: 34px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-muted); font-size: 13px; font-weight: 600;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  transition: background-color .18s var(--ease), color .18s var(--ease), box-shadow .18s var(--ease);
+}
+.seg > button:hover { color: var(--ink); background: color-mix(in oklab, var(--surface-raised) 60%, transparent); }
+.seg > button[aria-selected="true"], .seg > button[aria-pressed="true"] {
+  background: var(--secondary-soft); color: var(--secondary-soft-ink); font-weight: 700;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--secondary) 45%, transparent);
+}
+
+/* ---------- Page section menu (Settings) ---------- */
+.nav-item {
+  display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 12px; flex: 0 0 auto;
+  border-radius: 10px; color: var(--ink-muted); font-size: 13px; font-weight: 600; white-space: nowrap;
+  transition: background-color .18s var(--ease), color .18s var(--ease), box-shadow .18s var(--ease);
+}
+.nav-item:hover { background: var(--surface); color: var(--ink); text-decoration: none; --icon-tone: .24; }
+.nav-item[aria-current="true"] {
+  background: var(--secondary-soft); color: var(--secondary-soft-ink); --icon-tone: .38;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--secondary) 40%, transparent);
+}
+
+/* ---------- Theme cards (Settings → Appearance) ---------- */
+.theme-card {
+  display: flex; flex-direction: column; overflow: hidden; padding: 0; text-align: left;
+  border-radius: 14px; border: 1px solid var(--line); background: var(--surface);
+  transition: border-color .18s var(--ease), box-shadow .22s var(--ease), transform .18s var(--ease);
+}
+.theme-card:hover { border-color: var(--line-strong); transform: translateY(-2px); box-shadow: 0 10px 24px -14px rgba(0, 0, 0, .45); }
+.theme-card:active { transform: translateY(0) scale(.99); }
+.theme-card[aria-checked="true"] {
+  border-color: var(--secondary);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--secondary) 26%, transparent);
+}
+.theme-preview { height: 78px; overflow: hidden; border-bottom: 1px solid var(--line); }
+.theme-preview[data-theme="paper"] .bg-bg { background-image: radial-gradient(circle, #D2CCBF 0.8px, transparent 1px); background-size: 7px 7px; }
+.theme-check {
+  flex: 0 0 20px; height: 20px; border-radius: 999px; display: grid; place-items: center;
+  background: var(--secondary); color: var(--on-secondary);
+  opacity: 0; transform: scale(.5); transition: opacity .18s var(--ease), transform .22s cubic-bezier(.3, .7, .3, 1.3);
+}
+.theme-card[aria-checked="true"] .theme-check { opacity: 1; transform: none; }
+
+/* ---------- Toasts (sonner, styled to the design system) ----------
+   Compact and quick: a small card in the bottom-right corner that's gone in a blink. */
+.cp-toast {
+  box-sizing: border-box; width: 300px; max-width: calc(100vw - 32px); margin-left: auto;
+  display: flex; align-items: center; gap: 10px; padding: 7px 6px 7px 9px;
+  border-radius: 12px; background: var(--surface-raised); border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-float); color: var(--ink); font-family: var(--font-sans);
+}
+.cp-toast-icon { flex: 0 0 22px; height: 22px; border-radius: 999px; display: flex; align-items: center; justify-content: center; }
+.cp-toast-success .cp-toast-icon { background: var(--success-soft); color: var(--success); }
+.cp-toast-info .cp-toast-icon { background: var(--primary-soft); color: var(--primary-soft-ink); }
+.cp-toast-warning .cp-toast-icon { background: var(--warning-soft); color: var(--warning); }
+.cp-toast-error .cp-toast-icon { background: var(--danger-soft); color: var(--danger); }
+.cp-toast-title { font-size: 13px; line-height: 18px; font-weight: 600; }
+.cp-toast-detail { font-size: 11.5px; line-height: 15px; color: var(--ink-muted); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-toast-action { flex: 0 0 auto; border: 0; background: transparent; color: var(--primary-soft-ink); font-size: 12px; font-weight: 700; padding: 4px 8px; border-radius: 7px; transition: background-color .15s var(--ease); }
+.cp-toast-action:hover { background: var(--primary-soft); }
+.cp-toast .ib-sm { --size: 24px; border-radius: 7px; }
+
+/* ---------- Tooltips (TooltipLayer.jsx) ----------
+   Replaces the browser's plain title tooltip: inverted chip, soft shadow, shortcut key as a
+   little badge, eased fade + lift. */
+.cp-tip {
+  position: fixed; z-index: 60; pointer-events: none; max-width: 260px;
+  display: flex; align-items: center; gap: 8px; padding: 5px 9px;
+  border-radius: 8px; background: var(--ink); color: var(--bg);
+  font: 600 12px/16px var(--font-sans); letter-spacing: .005em; white-space: nowrap;
+  box-shadow: 0 8px 24px -6px rgba(0, 0, 0, .35), 0 2px 6px rgba(0, 0, 0, .12);
+  opacity: 0; transform: translateY(var(--tip-shift, 4px)) scale(.96); transform-origin: var(--tip-origin, 50% 100%);
+  transition: opacity .14s var(--ease), transform .18s var(--ease);
+}
+.cp-tip[data-show="true"] { opacity: 1; transform: none; }
+.cp-tip kbd {
+  padding: 0 6px; border-radius: 5px; font-size: 11px; line-height: 16px;
+  background: color-mix(in oklab, var(--bg) 22%, transparent); color: inherit; opacity: .85;
+}
+
+/* ---------- Pages (History, Settings) fade in ----------
+   Reduce motion (system or the app setting) shortens it to nothing via the rules at the end. */
+.page-in { animation: page-in .18s ease-out both; }
+@keyframes page-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+/* ---------- Skeleton ---------- */
+.skeleton { background: var(--surface-raised); border-radius: 8px; animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .55; } }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+html[data-motion="reduce"] *, html[data-motion="reduce"] ::before, html[data-motion="reduce"] ::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+
+.field input:focus-visible { outline: none; }
+
+/* ---------- Focus mode (T), cinema style (useFocusChrome.js) ----------
+   Only the logo and the video: the info under the player is gone (App.jsx) and the player takes
+   the full height. When the mouse rests, the top bar's controls fade out and the cursor hides;
+   "armed" first lets the video frame ignore the mouse so a moving mouse still reaches the page. */
+.chrome-fade { transition: opacity .35s var(--ease); }
+html[data-chrome="idle"] .chrome-fade { opacity: 0; pointer-events: none; }
+html[data-chrome="idle"], html[data-chrome="idle"] * { cursor: none !important; }
+html[data-chrome] [data-stage] iframe { pointer-events: none; }
+/* Nothing to keep room for under the player: reserve = 8 + 0 + 16 + 0 − 24 = 0. Declared twice
+   ([data-focus][data-focus]) so it outranks main:has(.np-desc) and the container-query values. */
+main[data-focus][data-focus] { --np-desc: 0px; --np-sugg: 0px; --np-card: 0px; }
+main[data-focus][data-focus] .player-fit { --np-gap: 8px; --np-title: 0px; }
+
+/* ---------- Full screen (F): the player edge to edge, no frame ---------- */
+[data-stage]:fullscreen { border: 0; border-radius: 0; box-shadow: none; background: #000; }
+/* The player frame takes focus back after a click in the video — no ring for that. */
+[data-stage]:focus { outline: none; }
+
+/* ---------- Player sizing: fit the real space of the middle column ----------
+   <main> is the "stage" container (App.jsx): container-type: size from lg up (it has a definite
+   height there), inline-size below. Measured in Chromium:
+   - 100cqh / 100cqw are main's content box (its padding is already left out);
+   - 100cqw still includes main's scrollbar, so max-width: 100% clamps every block to the space
+     really available — the player and everything below it stay exactly the same width.
+   Container units resolve to pixels, so when the column grows (focus mode, panel hidden) the
+   width really changes and .player-fit-anim can ease it; a plain 100% would just jump.
+   Height kept free under the player (on screen, no scrolling):
+     gap (16, or 12 compact) + title/actions row (88 for a two-line title, 56 for one line)
+     + 16 gap + suggestions (--np-sugg: 36 for the closed arrow button, 140 when open = button
+     + the top of the thumbnails) + the collapsed "Description" row (54) when there is one
+     + Paper's card padding (30) − main's 24px bottom padding, which is on screen too.
+   Suggestions are hidden by default, so the player takes that space; opening them changes
+   --np-sugg and the player eases a little smaller (computed width changes → transition).
+   Max width 1920px (only a guard for ultra-wide screens — use the space, no wide empty bands).
+   The player, the now-playing block, its cards, Trending and Suggestions all use .player-fit,
+   so their left and right edges line up. The mini player never has this class.
+   Unlayered on purpose: it must win over the line-clamp utility on the title. */
+.player-fit { width: min(100%, 1920px); max-width: 100%; margin-inline: auto; }
+.player-fit-anim { transition: width .26s cubic-bezier(.2, .8, .2, 1), min-width .26s cubic-bezier(.2, .8, .2, 1); }
+main { --np-desc: 0px; --np-card: 0px; --np-sugg: 36px; }
+main:has(.np-desc) { --np-desc: 54px; }
+main:has([data-suggestions="open"]) { --np-sugg: 140px; }
+[data-theme="paper"] main { --np-card: 30px; }
+@media (min-width: 64rem) {
+  @container stage (min-width: 0px) {
+    .player-fit {
+      --np-gap: 16px;
+      --np-title: 88px;
+      width: min(
+        100cqw,
+        (100cqh - (var(--np-gap) + var(--np-title) + 16px + var(--np-sugg) + var(--np-desc) + var(--np-card) - 24px)) * 16 / 9,
+        1920px
+      );
+      min-width: min(480px, 100%);
+    }
+  }
+  /* Small laptop screens: one-line title and a 12px gap, so the suggestions peek still shows. */
+  @container stage (max-height: 720px) {
+    .player-fit { --np-gap: 12px; --np-title: 56px; }
+    .player-title { -webkit-line-clamp: 1; line-clamp: 1; }
+    .player-info { margin-top: -4px; }
+  }
+}
+
+/* ---------- Aurora: paper canvas ----------
+   Layers, top to bottom: fine paper grain · soft mottling (like real paper fibres) · slightly
+   aged edges · faint peach / sky / sage washes · the canvas colour. All are fixed to the
+   viewport, so every `bg-bg` strip (phone player bar, History header) shows the exact same
+   paper as the page behind it — no flat bands. Strengths are capped so muted text stays
+   ≥ 4.8:1 even at the darkest spot.
+   Unlayered on purpose: it must win over the base body colour and the bg-bg utility. */
+[data-theme="aurora"] {
+  --paper:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .36 0 0 0 0 .3 0 0 0 0 .24 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='640'%3E%3Cfilter id='m'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.006' numOctaves='4' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .36 0 0 0 0 .3 0 0 0 0 .24 0 0 0 .15 -.045'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23m)'/%3E%3C/svg%3E"),
+    radial-gradient(ellipse 120% 100% at 50% 45%, transparent 62%, rgba(90, 70, 45, 0.06) 100%),
+    radial-gradient(900px 520px at 8% -10%, rgba(232, 150, 110, 0.08), transparent 60%),
+    radial-gradient(820px 520px at 100% 0%, rgba(120, 170, 200, 0.07), transparent 60%),
+    radial-gradient(760px 520px at 50% 110%, rgba(140, 185, 150, 0.07), transparent 60%),
+    var(--bg);
+}
+[data-theme="aurora"] body,
+[data-theme="aurora"] .bg-bg {
+  background: var(--paper);
+  background-attachment: fixed;
+}
+
+/* ---------- Paper: solid cards over the dot grid ----------
+   Targets existing landmarks by their aria-label, so no component code or class names change.
+   (The floating mini player already uses --panel, --line-strong and --shadow-float in every theme.) */
+[data-theme="paper"] main section[aria-label="Now playing"],
+[data-theme="paper"] main section[aria-label="Popular right now"],
+[data-theme="paper"] main section[aria-label="Suggestions"][data-suggestions="open"] {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px 16px;
+}

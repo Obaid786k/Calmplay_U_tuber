@@ -1,0 +1,113 @@
+import { lazy, Suspense, useState } from 'react';
+import { Toaster } from 'sonner';
+import TopBar from '@/components/layout/TopBar';
+import Rail, { BottomNav } from '@/components/layout/Rail';
+import RightPanel from '@/components/layout/RightPanel';
+import PlayerDock from '@/features/player/PlayerDock';
+import NowPlaying from '@/features/player/NowPlaying';
+import Suggestions from '@/features/player/Suggestions';
+import OfflineBanner from '@/features/pwa/OfflineBanner';
+import UpdatePrompt from '@/features/pwa/UpdatePrompt';
+import ShortcutsDialog from '@/features/ui/ShortcutsDialog';
+import { ThemeSync, RetentionPruner, ShareHandler } from '@/features/ui/AppEffects';
+import { useShortcuts } from '@/features/ui/useShortcuts';
+import { useUi } from '@/features/ui/UiProvider';
+import { usePlayer } from '@/features/player/PlayerProvider';
+import { useFocusChrome } from '@/features/ui/useFocusChrome';
+import { RowSkeletons } from '@/components/ui/EmptyState';
+import TooltipLayer from '@/components/ui/TooltipLayer';
+import { cn } from '@/lib/cn';
+
+const HistoryPage = lazy(() => import('@/features/history/HistoryPage'));
+const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'));
+
+const TOAST_WIDTH = 300;
+const TOAST_GAP = 12;
+const TOAST_EDGE = 20; // always the bottom-right corner, small and quick (see notify.jsx)
+
+/** Lift the toasts above the mini player when it sits under them (bottom area, same column). */
+function toastOffsets(mini, rightOffset) {
+  let bottom = 24;
+  let mobileBottom = 80;
+  if (mini) {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const inLowerHalf = mini.top + mini.height > vh / 2;
+    const above = Math.round(vh - mini.top + TOAST_GAP);
+    const toastLeft = vw - rightOffset - TOAST_WIDTH;
+    const toastRight = vw - rightOffset;
+    const overlapsColumn = mini.left < toastRight && mini.left + mini.width > toastLeft;
+    if (inLowerHalf && overlapsColumn) bottom = Math.max(bottom, above);
+    if (inLowerHalf) mobileBottom = Math.max(mobileBottom, above); // phone toasts span the width
+  }
+  return { bottom, mobileBottom };
+}
+
+export default function App() {
+  const { focusMode, rightOpen, mainView } = useUi();
+  const { togglePlay } = usePlayer();
+  useShortcuts();
+  useFocusChrome(focusMode, togglePlay);
+  const [miniRect, setMiniRect] = useState(null);
+  const panelHiddenOnDesktop = focusMode || !rightOpen;
+  const pageOpen = mainView !== 'player';
+  const toastRight = TOAST_EDGE;
+  const { bottom: toastBottom, mobileBottom } = toastOffsets(miniRect, toastRight);
+
+  return (
+    <div className="flex h-dvh flex-col overflow-hidden">
+      <OfflineBanner />
+      <TopBar />
+      <div className="flex min-h-0 flex-1">
+        {!focusMode ? <Rail /> : null}
+        <div className="scroll-y flex min-w-0 flex-1 flex-col lg:flex-row lg:overflow-hidden">
+          {/*
+            <main> is the "stage" size container the player measures itself against (.player-fit in
+            index.css): container-type: size from lg up, where main has a definite height; inline-size
+            below. container-type does not affect the fixed mini player (checked in Chromium).
+          */}
+          <main data-focus={focusMode || undefined} className="flex min-w-0 shrink-0 flex-col gap-4 px-3 pb-6 pt-3 [container-name:stage] [container-type:inline-size] sm:px-7 sm:pt-5 lg:min-h-0 lg:flex-1 lg:shrink lg:overflow-y-auto lg:[container-type:size]">
+            {/*
+              The player dock is ALWAYS rendered here, first in <main>. Neither it nor any ancestor is
+              ever hidden or transformed; with a page open it floats as the mini player instead
+              (position: fixed). Only <NowPlaying /> and the pages are swapped.
+            */}
+            <PlayerDock onMiniRect={setMiniRect} />
+            {/* Focus mode: just the video — the info and suggestions step aside (player only hidden: never). */}
+            <div className={pageOpen || focusMode ? 'hidden' : 'contents'}>
+              <NowPlaying />
+              <Suggestions />
+            </div>
+            {pageOpen ? (
+              <Suspense fallback={<RowSkeletons count={8} />}>
+                {mainView === 'history' ? <HistoryPage /> : null}
+                {mainView === 'settings' ? <SettingsPage /> : null}
+              </Suspense>
+            ) : null}
+          </main>
+          {!focusMode ? (
+            <div className={cn('flex shrink-0 lg:min-h-0 lg:shrink', panelHiddenOnDesktop && 'lg:hidden')}>
+              <RightPanel />
+            </div>
+          ) : null}
+        </div>
+      </div>
+      {!focusMode ? <BottomNav /> : null}
+
+      <Toaster
+        position="bottom-right"
+        offset={{ right: toastRight, bottom: toastBottom }}
+        mobileOffset={{ bottom: mobileBottom, left: 16, right: 12 }}
+        visibleToasts={2}
+        gap={8}
+        toastOptions={{ unstyled: true }}
+      />
+      <TooltipLayer />
+      <ShortcutsDialog />
+      <UpdatePrompt />
+      <ThemeSync />
+      <RetentionPruner />
+      <ShareHandler />
+    </div>
+  );
+}

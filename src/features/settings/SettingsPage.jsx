@@ -1,0 +1,378 @@
+import { useEffect, useRef, useState } from 'react';
+import { useSettings, settingsRepo } from '@/features/settings/settingsRepo';
+import { useHistory } from '@/features/history/useHistory';
+import { useQueue } from '@/features/queue/useQueue';
+import { usePlayer } from '@/features/player/PlayerProvider';
+import { useUi } from '@/features/ui/UiProvider';
+import { deleteAllData } from '@/lib/db';
+import { notify } from '@/lib/notify';
+import { APP_VERSION, REGIONS, RETENTION_DAYS } from '@/config/app';
+import Dialog from '@/components/ui/Dialog';
+import InstallButton from '@/features/pwa/InstallButton';
+import { useInstallState } from '@/features/pwa/installPrompt';
+import { checkForUpdate } from '@/features/pwa/UpdatePrompt';
+import {
+  BackIcon, KeyboardIcon, UserIcon, SunIcon, AutoplayIcon, SearchIcon, HistoryIcon, InfoIcon, CheckIcon, DeleteIcon, AlertIcon,
+} from '@/components/icons';
+
+const SECTIONS = [
+  { id: 'profile', label: 'Profile', Icon: UserIcon },
+  { id: 'appearance', label: 'Appearance', Icon: SunIcon },
+  { id: 'playback', label: 'Playback', Icon: AutoplayIcon },
+  { id: 'links', label: 'Links & search', Icon: SearchIcon },
+  { id: 'privacy', label: 'History & privacy', Icon: HistoryIcon },
+  { id: 'app', label: 'App', Icon: InfoIcon },
+];
+
+const THEMES = [
+  ['dark', 'Dark', 'Easy on the eyes at night'],
+  ['light', 'Light', 'Bright and clear'],
+  ['dim', 'Dim', 'A softer dark'],
+  ['aurora', 'Aurora', 'Calm paper canvas'],
+  ['paper', 'Paper', 'Soft white with dots'],
+  ['system', 'System', 'Follows your device'],
+];
+
+/**
+ * Settings as a full page (like History; the video keeps playing in the mini player).
+ * Standard layout: a section menu (left when there's room, a sticky chip bar on top otherwise)
+ * that follows your scroll, and grouped cards — every row is "what it does" on the left and
+ * the control on the right. Everything saves as soon as you change it.
+ */
+export default function SettingsPage() {
+  const { settings: s } = useSettings();
+  const set = (k) => (v) => settingsRepo.set(k, v);
+  const { clear: clearHistory, rows: historyRows } = useHistory();
+  const { clear: clearQueue, rows: queueRows } = useQueue();
+  const { reset } = usePlayer();
+  const { closePage, setShortcutsOpen } = useUi();
+  const installState = useInstallState();
+  const [confirm, setConfirm] = useState(false);
+  const [active, setActive] = useSectionSpy();
+
+  async function wipe() {
+    setConfirm(false);
+    reset();
+    await deleteAllData();
+    notify.success('Your data on this device was deleted', { id: 'wiped' });
+  }
+
+  function goTo(id) {
+    const el = document.getElementById(`settings-${id}`);
+    if (!el) return;
+    const reduce = document.documentElement.dataset.motion === 'reduce' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    setActive(id, true);
+  }
+
+  return (
+    <section aria-labelledby="settings-title" className="page-in mx-auto flex w-full max-w-[1100px] flex-col gap-5">
+      <header className="flex items-center gap-3">
+        <button type="button" className="ib ib-ghost" onClick={closePage} aria-label="Back to player" title="Back to player  Esc">
+          <BackIcon size={18} />
+        </button>
+        <div className="min-w-0">
+          <h1 id="settings-title" className="m-0 text-xl font-bold leading-tight tracking-[-0.01em] @xl/stage:text-2xl">Settings</h1>
+          <p className="m-0 text-[13px] text-ink-muted">Changes save automatically</p>
+        </div>
+      </header>
+
+      <div className="grid gap-6 @4xl/stage:grid-cols-[200px_minmax(0,1fr)] @4xl/stage:gap-10">
+        {/* Section menu: chips on top (narrow), a sticky list on the left (wide). */}
+        <nav
+          aria-label="Settings sections"
+          className="sticky top-0 z-10 -mx-3 flex gap-1 overflow-x-auto bg-bg/95 px-3 py-1.5 backdrop-blur-sm @4xl/stage:mx-0 @4xl/stage:flex-col @4xl/stage:self-start @4xl/stage:overflow-visible @4xl/stage:bg-transparent @4xl/stage:px-0 @4xl/stage:py-0 @4xl/stage:backdrop-blur-none"
+        >
+          {SECTIONS.map(({ id, label, Icon }) => (
+            <a
+              key={id}
+              href={`#settings-${id}`}
+              className="nav-item"
+              aria-current={active === id ? 'true' : undefined}
+              onClick={(e) => { e.preventDefault(); goTo(id); }}
+            >
+              <Icon size={17} />{label}
+            </a>
+          ))}
+        </nav>
+
+        <div className="flex min-w-0 max-w-[780px] flex-col gap-9">
+          <Section id="profile" Icon={UserIcon} title="Profile" description="How you appear in Calmplay.">
+            <Card>
+              <Row title="Display name" description="Shown on your avatar in the sidebar." htmlFor="settings-name">
+                <NameField id="settings-name" value={s.displayName} />
+              </Row>
+            </Card>
+          </Section>
+
+          <Section id="appearance" Icon={SunIcon} title="Appearance" description="Theme and motion. Pick what's easiest on your eyes.">
+            <div role="radiogroup" aria-label="Theme" className="grid grid-cols-2 gap-3 @2xl/stage:grid-cols-3">
+              {THEMES.map(([id, label, hint]) => (
+                <button key={id} type="button" role="radio" aria-checked={s.theme === id} className="theme-card" onClick={() => set('theme')(id)}>
+                  <ThemePreview id={id} />
+                  <span className="flex items-center justify-between gap-2 px-3 py-2.5">
+                    <span className="min-w-0">
+                      <span className="block text-[13px] font-semibold text-ink">{label}</span>
+                      <span className="block truncate text-[11px] text-ink-muted">{hint}</span>
+                    </span>
+                    <span className="theme-check" aria-hidden="true"><CheckIcon size={12} strokeWidth={3} /></span>
+                  </span>
+                </button>
+              ))}
+            </div>
+            <Card>
+              <ToggleRow
+                title="Reduce motion"
+                description="Turns off animations. When off, Calmplay follows your device's setting."
+                checked={s.reduceMotion === 'on'}
+                onChange={(v) => set('reduceMotion')(v ? 'on' : 'system')}
+              />
+            </Card>
+          </Section>
+
+          <Section id="playback" Icon={AutoplayIcon} title="Playback" description="What happens when a video ends, and around the player.">
+            <Card>
+              <ToggleRow title="Continue playing on reload" description="When you reopen Calmplay, the last video carries on from where you left off." checked={s.resumeOnStart} onChange={set('resumeOnStart')} />
+              <ToggleRow title="Autoplay next video" description="Starts the next video in your queue when one ends." checked={s.autoplayNext} onChange={set('autoplayNext')} />
+              <ToggleRow title="Keep playing in background" description="The next video starts even when this tab isn't open." checked={s.backgroundPlay} onChange={set('backgroundPlay')} />
+              <ToggleRow title="Loop queue" description="Videos stay in the queue and it starts over after the last one." checked={s.loopQueue} onChange={set('loopQueue')} />
+              <ToggleRow title="Repeat this video" description="Plays the current video again and again." checked={s.repeatOne} onChange={set('repeatOne')} />
+              <ToggleRow title={'Show "Up next" suggestions'} description="Suggestions under the player. Off gives the player more room." checked={s.showSuggestions} onChange={set('showSuggestions')} />
+            </Card>
+          </Section>
+
+          <Section id="links" Icon={SearchIcon} title="Links & search" description="Pasting links and searching YouTube.">
+            <Card>
+              <ToggleRow
+                title="Play pasted links right away"
+                description="Paste a link in the top bar and it plays — or joins the queue while something is playing."
+                checked={s.autoSubmitPaste}
+                onChange={set('autoSubmitPaste')}
+              />
+              <Row title="Region" description="Used for search results and what's popular." htmlFor="settings-region">
+                <select
+                  id="settings-region"
+                  value={s.regionCode}
+                  onChange={(e) => set('regionCode')(e.target.value)}
+                  className="h-9 min-w-48 rounded-lg border border-line-strong bg-bg px-2.5 text-[13px] text-ink outline-none transition-colors focus:border-primary-2"
+                >
+                  {REGIONS.some(([c]) => c === s.regionCode) ? null : <option value={s.regionCode}>{s.regionCode}</option>}
+                  {REGIONS.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+                </select>
+              </Row>
+              <Row title="Safe search" description="How strictly search filters mature results.">
+                <div className="seg w-56 grid-cols-2" role="radiogroup" aria-label="Safe search">
+                  {[['moderate', 'Moderate'], ['strict', 'Strict']].map(([id, label]) => (
+                    <button key={id} type="button" role="radio" aria-checked={s.safeSearch === id} aria-pressed={s.safeSearch === id} onClick={() => set('safeSearch')(id)}>{label}</button>
+                  ))}
+                </div>
+              </Row>
+            </Card>
+          </Section>
+
+          <Section id="privacy" Icon={HistoryIcon} title="History & privacy" description={`Everything stays on this device. History is kept for ${RETENTION_DAYS} days.`}>
+            <Card>
+              <ToggleRow title="Save watch history" description="Videos you play show up in History and Recent." checked={s.historyEnabled} onChange={set('historyEnabled')} />
+              <Row
+                title="Clear watch history"
+                description={historyRows.length ? `Removes the ${historyRows.length} video${historyRows.length === 1 ? '' : 's'} in your history. You can undo right after.` : 'Your history is empty.'}
+              >
+                <button type="button" className="btn" onClick={clearHistory} disabled={!historyRows.length}>Clear history</button>
+              </Row>
+              <Row
+                title="Clear queue"
+                description={queueRows.length ? `Removes the ${queueRows.length} video${queueRows.length === 1 ? '' : 's'} waiting to play. You can undo right after.` : 'Your queue is empty.'}
+              >
+                <button type="button" className="btn" onClick={clearQueue} disabled={!queueRows.length}>Clear queue</button>
+              </Row>
+            </Card>
+            <div className="overflow-hidden rounded-2xl border border-danger/50 bg-danger-soft/40">
+              <Row
+                title={<span className="flex items-center gap-2 text-danger"><AlertIcon size={16} />Delete all data</span>}
+                description="Your queue, history, searches and settings on this device. This can't be undone."
+              >
+                <button type="button" className="btn btn-danger" onClick={() => setConfirm(true)}><DeleteIcon size={16} />Delete everything</button>
+              </Row>
+            </div>
+          </Section>
+
+          <Section id="app" Icon={InfoIcon} title="App" description="Shortcuts, installing and updates.">
+            <Card>
+              <Row title="Keyboard shortcuts" description="Every shortcut on one screen. Press ? anywhere.">
+                <button type="button" className="btn" onClick={() => setShortcutsOpen(true)}><KeyboardIcon size={16} />View shortcuts</button>
+              </Row>
+              {installState === 'available' || installState === 'manual' || installState === 'ios' ? (
+                <Row title="Install Calmplay" description="Open it like an app, in its own window.">
+                  <InstallButton />
+                </Row>
+              ) : null}
+              <Row title="Updates" description={`You're on version ${APP_VERSION}.`}>
+                <button type="button" className="btn" onClick={checkForUpdate}>Check for updates</button>
+              </Row>
+            </Card>
+          </Section>
+        </div>
+      </div>
+
+      <Dialog
+        open={confirm}
+        onClose={() => setConfirm(false)}
+        title="Delete all data?"
+        footer={(<><button type="button" className="btn btn-ghost" onClick={() => setConfirm(false)}>Cancel</button><button type="button" className="btn btn-danger" onClick={wipe}>Delete everything</button></>)}
+      >
+        This removes your queue, history, searches and settings from this device. It can't be undone.
+      </Dialog>
+    </section>
+  );
+}
+
+/**
+ * Which section is on screen, for the menu highlight. A click on the menu wins for a moment so
+ * the highlight doesn't flicker through the sections the smooth scroll passes.
+ */
+function useSectionSpy() {
+  const [active, setActiveState] = useState(SECTIONS[0].id);
+  const lockUntil = useRef(0);
+  useEffect(() => {
+    if (!('IntersectionObserver' in window)) return undefined;
+    const visible = new Set();
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        const id = e.target.id.replace('settings-', '');
+        if (e.isIntersecting) visible.add(id); else visible.delete(id);
+      }
+      if (Date.now() < lockUntil.current) return;
+      const first = SECTIONS.find((sec) => visible.has(sec.id));
+      if (first) setActiveState(first.id);
+    }, { rootMargin: '-12% 0px -55% 0px' });
+    for (const sec of SECTIONS) {
+      const el = document.getElementById(`settings-${sec.id}`);
+      if (el) io.observe(el);
+    }
+    return () => io.disconnect();
+  }, []);
+  const setActive = (id, fromClick = false) => {
+    if (fromClick) lockUntil.current = Date.now() + 800;
+    setActiveState(id);
+  };
+  return [active, setActive];
+}
+
+function Section({ id, Icon, title, description, children }) {
+  return (
+    <section id={`settings-${id}`} aria-labelledby={`settings-${id}-title`} className="flex scroll-mt-16 flex-col gap-3 @4xl/stage:scroll-mt-2">
+      <header className="flex items-start gap-3">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-secondary-soft text-secondary-soft-ink"><Icon size={18} /></span>
+        <div className="min-w-0">
+          <h2 id={`settings-${id}-title`} className="m-0 text-base font-bold leading-tight">{title}</h2>
+          <p className="m-0 mt-0.5 text-[13px] text-ink-muted">{description}</p>
+        </div>
+      </header>
+      {children}
+    </section>
+  );
+}
+
+function Card({ children }) {
+  return <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">{children}</div>;
+}
+
+/** "What it does" on the left, the control on the right; wraps under on narrow screens. */
+function Row({ title, description, htmlFor, children }) {
+  const Label = htmlFor ? 'label' : 'div';
+  return (
+    <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-6 gap-y-2.5 px-4 py-3">
+      <Label htmlFor={htmlFor} className="min-w-0 flex-1 basis-56">
+        <span className="block text-sm font-semibold text-ink">{title}</span>
+        {description ? <span className="mt-0.5 block text-xs leading-relaxed text-ink-muted">{description}</span> : null}
+      </Label>
+      <div className="flex shrink-0 items-center gap-2">{children}</div>
+    </div>
+  );
+}
+
+/** The whole row is the switch: bigger target, one tab stop. */
+function ToggleRow({ title, description, checked, onChange }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={!!checked}
+      onClick={() => onChange(!checked)}
+      className="row flex min-h-14 w-full items-center justify-between gap-6 bg-transparent px-4 py-3 text-left"
+    >
+      <span className="min-w-0">
+        <span className="block text-sm font-semibold text-ink">{title}</span>
+        {description ? <span className="mt-0.5 block text-xs leading-relaxed text-ink-muted">{description}</span> : null}
+      </span>
+      <span className="switch"><span /></span>
+    </button>
+  );
+}
+
+/** A tiny live picture of the app in that theme (the preview carries its own data-theme). */
+function MiniUi() {
+  return (
+    <span className="flex h-full w-full flex-col bg-bg">
+      <span className="h-3 w-full shrink-0 border-b border-line bg-panel" />
+      <span className="flex flex-1 gap-1.5 p-2">
+        <span className="flex flex-1 flex-col gap-1">
+          <span className="flex-1 rounded-[4px] bg-[var(--player-bg)]" />
+          <span className="h-1.5 w-3/4 rounded-full bg-ink/70" />
+          <span className="h-1.5 w-1/2 rounded-full bg-ink-muted/60" />
+        </span>
+        <span className="flex w-1/3 flex-col gap-1 rounded-[4px] bg-panel p-1">
+          <span className="h-2 rounded-sm bg-primary" />
+          <span className="h-2 rounded-sm bg-secondary" />
+          <span className="h-2 rounded-sm bg-surface-raised" />
+        </span>
+      </span>
+    </span>
+  );
+}
+
+function ThemePreview({ id }) {
+  if (id === 'system') {
+    return (
+      <span className="theme-preview flex">
+        <span data-theme="light" className="relative block w-1/2 overflow-hidden"><span className="absolute inset-y-0 left-0 block w-[200%]"><MiniUi /></span></span>
+        <span data-theme="dark" className="relative block w-1/2 overflow-hidden"><span className="absolute inset-y-0 right-0 block w-[200%]"><MiniUi /></span></span>
+      </span>
+    );
+  }
+  return <span data-theme={id} className="theme-preview block"><MiniUi /></span>;
+}
+
+/**
+ * The name box keeps its own text while you type and saves after a short pause (and on blur).
+ * Binding the input straight to the database made it lag a step behind and drop keystrokes.
+ */
+function NameField({ id, value }) {
+  const [draft, setDraft] = useState(value);
+  const focused = useRef(false);
+
+  // Pick up outside changes (another tab, "Delete all data") when not typing.
+  useEffect(() => { if (!focused.current) setDraft(value); }, [value]);
+
+  useEffect(() => {
+    if (draft === value) return undefined;
+    const t = setTimeout(() => settingsRepo.set('displayName', draft), 400);
+    return () => clearTimeout(t);
+  }, [draft, value]);
+
+  return (
+    <input
+      id={id}
+      className="text-input w-64 max-w-full"
+      value={draft}
+      maxLength={40}
+      placeholder="Your name"
+      onChange={(e) => setDraft(e.target.value)}
+      onFocus={() => { focused.current = true; }}
+      onBlur={() => {
+        focused.current = false;
+        if (draft !== value) settingsRepo.set('displayName', draft);
+      }}
+    />
+  );
+}

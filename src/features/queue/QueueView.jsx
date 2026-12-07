@@ -1,0 +1,211 @@
+import { useEffect, useMemo, useState } from 'react';
+import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
+import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { useQueue } from '@/features/queue/useQueue';
+import { queueRepo, rowToVideo } from '@/features/queue/queueRepo';
+import { usePlayer } from '@/features/player/PlayerProvider';
+import { useSetting } from '@/features/settings/settingsRepo';
+import { useUi } from '@/features/ui/UiProvider';
+import { useAddLinks } from '@/features/link-input/useAddLinks';
+import { api } from '@/lib/apiClient';
+import { formatTotal } from '@/lib/format';
+import VideoRow from '@/components/ui/VideoRow';
+import EmptyState, { RowSkeletons } from '@/components/ui/EmptyState';
+import { ShuffleIcon, LoopIcon, PlusIcon, DeleteIcon, DragIcon, CloseIcon, AddSquareIcon, BarsIcon } from '@/components/icons';
+
+export default function QueueView() {
+  const { rows, loading, totalSec, remove, reorder, shuffle } = useQueue();
+  const { playFromQueue, queueRow, status } = usePlayer();
+  const [loop, setLoop] = useSetting('loopQueue');
+  const { addOpen, setAddOpen } = useUi();
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  useResolveUnresolved(rows);
+
+  // Show the dropped order straight away; the database write lands a moment later.
+  // Without this the row jumps back to its old place for a frame after every drag.
+  const [pendingOrder, setPendingOrder] = useState(null);
+  useEffect(() => { setPendingOrder(null); }, [rows]);
+  const shown = useMemo(() => {
+    if (!pendingOrder) return rows;
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const list = pendingOrder.map((id) => byId.get(id)).filter(Boolean);
+    return list.length === rows.length ? list : rows;
+  }, [rows, pendingOrder]);
+
+  // Same rule as the player: the next video is the row AFTER the place of the one playing
+  // (wrapping to the top); with nothing from the queue playing, the top row. Loop queue also
+  // keeps the playing row in the list — mark it "Playing".
+  const currentIndex = queueRow ? shown.findIndex((r) => r.id === queueRow.id) : -1;
+  const fromPosition = currentIndex >= 0 ? shown[currentIndex].position : queueRow?.position;
+  const afterIndex = fromPosition == null ? 0 : shown.findIndex((r) => r.position > fromPosition);
+  const nextIndex = afterIndex >= 0 ? afterIndex : 0;
+
+  function onDragEnd({ active, over }) {
+    if (!over || active.id === over.id) return;
+    const ids = shown.map((r) => r.id);
+    const next = arrayMove(ids, ids.indexOf(active.id), ids.indexOf(over.id));
+    setPendingOrder(next);
+    reorder(next).catch(() => setPendingOrder(null));
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="flex items-center justify-between gap-2 px-1">
+        <div>
+          <h2 className="m-0 text-[15px] font-bold">Your queue</h2>
+          <div className="text-xs text-ink-muted">
+            {rows.length} video{rows.length === 1 ? '' : 's'}{totalSec ? ` · ${formatTotal(totalSec)} left` : ''}
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {/* Queue order tools as one group: Shuffle (action) · Loop (toggle: grey off / solid on).
+              Autoplay lives in Settings → Playback (and the A key). + is the main action. */}
+          <div role="group" aria-label="Queue order" className="flex items-center gap-0.5 rounded-xl border border-line bg-surface p-[3px]">
+            <button type="button" className="ib ib-ghost ib-sec" style={{ '--size': '32px' }} onClick={shuffle} disabled={rows.length < 2} aria-label="Shuffle queue" title="Shuffle queue  S">
+              <ShuffleIcon size={16} />
+            </button>
+            <button type="button" className="ib ib-ghost" style={{ '--size': '32px' }} onClick={() => setLoop(!loop)} aria-pressed={!!loop} aria-label="Loop queue" title={`Loop queue: ${loop ? 'on' : 'off'}`}>
+              <LoopIcon size={16} />
+            </button>
+          </div>
+          <button type="button" className="ib ib-primary" onClick={() => setAddOpen(!addOpen)} aria-expanded={addOpen} aria-label="Add videos to queue" title="Add videos">
+            <PlusIcon size={16} strokeWidth={2.2} />
+          </button>
+        </div>
+      </div>
+
+      {addOpen ? <AddPopover onClose={() => setAddOpen(false)} /> : null}
+
+      <div className="scroll-y -mx-1 min-h-0 flex-1 px-1">
+        {loading ? <RowSkeletons /> : rows.length === 0 ? (
+          <EmptyState icon={AddSquareIcon} title="Your queue is empty" hint="Paste a link at the top, or press + to add several at once." />
+        ) : (
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+            <SortableContext items={shown.map((r) => r.id)} strategy={verticalListSortingStrategy}>
+              <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+                {shown.map((row, i) => (
+                  <SortableRow
+                    key={row.id}
+                    row={row}
+                    isCurrent={i === currentIndex}
+                    playing={status === 'playing'}
+                    isNext={i === nextIndex && i !== currentIndex}
+                    onPlay={() => playFromQueue(row.id)}
+                    onRemove={() => remove(row.id)}
+                  />
+                ))}
+              </ul>
+            </SortableContext>
+          </DndContext>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SortableRow({ row, isCurrent, playing, isNext, onPlay, onRemove }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: row.id });
+  const video = rowToVideo(row);
+  const blocked = row.embeddable === false || row.liveStatus === 'upcoming';
+  return (
+    <li
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition, zIndex: isDragging ? 5 : undefined, position: 'relative' }}
+      className={isDragging ? 'rounded-xl bg-surface-raised shadow-float' : ''}
+    >
+      <VideoRow
+        video={video}
+        onPlay={blocked ? undefined : onPlay}
+        dimmed={blocked}
+        className={isCurrent ? 'bg-secondary-soft/60' : ''}
+        badge={isCurrent
+          ? <span className="badge badge-playing">{playing ? <BarsIcon size={11} /> : null}{playing ? 'Playing' : 'Now'}</span>
+          : isNext ? <span className="badge badge-next">Next</span>
+            : row.liveStatus === 'upcoming' ? <span className="badge badge-live">Upcoming</span> : null}
+        meta={blocked && row.embeddable === false ? 'Plays only on YouTube' : row.channelTitle}
+        handle={(
+          <button
+            type="button"
+            ref={setActivatorNodeRef}
+            {...attributes}
+            {...listeners}
+            aria-label={`Reorder ${row.title}`}
+            className="flex h-8 w-4 shrink-0 cursor-grab touch-none items-center justify-center border-0 bg-transparent p-0 text-ink-muted active:cursor-grabbing"
+          >
+            <DragIcon size={14} />
+          </button>
+        )}
+        actions={(
+          <button type="button" className="ib ib-danger" style={{ '--size': '34px' }} onClick={onRemove} aria-label={`Delete from queue: ${row.title}`} title="Delete">
+            <DeleteIcon size={16} />
+          </button>
+        )}
+      />
+    </li>
+  );
+}
+
+/** Small paste box that opens inside the panel (never over the video). */
+function AddPopover({ onClose }) {
+  const addLinks = useAddLinks();
+  const [text, setText] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e) {
+    e.preventDefault();
+    if (!text.trim()) return;
+    setBusy(true);
+    const r = await addLinks(text, 'queue');
+    setBusy(false);
+    if (r.ok) { setText(''); setError(''); onClose(); } else if (r.message) setError(r.message);
+  }
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-2.5 rounded-xl border border-line-strong bg-surface p-3 shadow-float">
+      <div className="flex items-center justify-between">
+        <span className="text-[13px] font-semibold">Add to queue</span>
+        <button type="button" className="ib ib-ghost ib-sm" onClick={onClose} aria-label="Close"><CloseIcon size={14} strokeWidth={2} /></button>
+      </div>
+      <div className="flex gap-2">
+        <input
+          autoFocus
+          value={text}
+          onChange={(e) => { setText(e.target.value); setError(''); }}
+          aria-label="YouTube links to add"
+          placeholder="Paste one or more links"
+          className="text-input"
+          onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
+        />
+        <button type="submit" className="btn btn-primary" disabled={busy || !text.trim()}>Add</button>
+      </div>
+      <span className={`text-xs ${error ? 'text-warning' : 'text-ink-muted'}`} role={error ? 'alert' : undefined}>
+        {error || 'Up to 25 links · spaces or new lines between them'}
+      </span>
+    </form>
+  );
+}
+
+/** Rows added while offline get their real titles once the server answers. */
+function useResolveUnresolved(rows) {
+  const ids = rows.filter((r) => r.unresolved).map((r) => r.videoId).slice(0, 50);
+  const key = ids.join(',');
+  useEffect(() => {
+    if (!key) return undefined;
+    let cancelled = false;
+    const run = async () => {
+      try {
+        const res = await api.videos(key.split(','));
+        if (!cancelled) await queueRepo.applyDetails(Object.fromEntries(res.items.map((v) => [v.id, v])));
+      } catch { /* still offline; try again on "online" */ }
+    };
+    run();
+    window.addEventListener('online', run);
+    return () => { cancelled = true; window.removeEventListener('online', run); };
+  }, [key]);
+}

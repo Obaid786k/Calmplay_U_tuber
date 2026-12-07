@@ -1,0 +1,226 @@
+/* Generated from the Calmplay Design System tokens. Edit tokens there, then regenerate. */
+
+:root, [data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0B0E13;
+  --panel: #0F131A;
+  --surface: #151A22;
+  --surface-raised: #1C222C;
+  --line: #232A35;
+  --line-strong: #2E3744;
+  --ink: #E7EBF0;
+  --ink-2: #B3BCC8;
+  --ink-muted: #8A95A3;
+  --primary: #5EA2F5;
+  --primary-hover: #7DB5F8;
+  --on-primary: #0B0E13;
+  --primary-soft: #1A2A40;
+  --primary-soft-ink: #8DBEFA;
+  --primary-2: #9B8CFA;
+  --on-primary-2: #0B0E13;
+  --primary-2-soft: #221F3D;
+  --primary-2-soft-ink: #B9AEFC;
+  --secondary: #5CCFB8;
+  --on-secondary: #0B0E13;
+  --secondary-soft: #10292A;
+  --secondary-soft-ink: #6FD9C4;
+  --secondary-2: #E8C163;
+  --on-secondary-2: #0B0E13;
+  --secondary-2-soft: #2B2512;
+  --secondary-2-soft-ink: #F0CF7E;
+  --success: #5FCF92;
+  --success-soft: #12291F;
+  --warning: #F59A57;
+  --warning-soft: #2D1E12;
+  --danger: #F2777F;
+  --danger-soft: #2A1A1E;
+  --focus: #B9AEFC;
+  --player-bg: #000000;
+  /* Empty player frame (before the first video). Themes that don't set these keep this look. */
+  --player-line: #161B23;
+  --player-ink: #E7EBF0;
+  --player-ink-muted: #8A95A3;
+  --scrim: rgba(0, 0, 0, 0.45);
+  --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --shadow-player: 0 20px 48px rgba(0, 0, 0, 0.45);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #F5F7FA;
+  --panel: #FFFFFF;
+  --surface: #FFFFFF;
+  --surface-raised: #EEF2F6;
+  --line: #DCE2EA;
+  --line-strong: #C6CFDA;
+  --ink: #141A22;
+  --ink-2: #3B4654;
+  --ink-muted: #5D6876;
+  --primary: #2F6FBF;
+  --primary-hover: #245A9E;
+  --on-primary: #FFFFFF;
+  --primary-soft: #E3EEFB;
+  --primary-soft-ink: #23589A;
+  --primary-2: #5B4FD1;
+  --on-primary-2: #FFFFFF;
+  --primary-2-soft: #ECEAFD;
+  --primary-2-soft-ink: #4A3FB8;
+  --secondary: #0B7D6D;
+  --on-secondary: #FFFFFF;
+  --secondary-soft: #E0F4F0;
+  --secondary-soft-ink: #0A6B5E;
+  --secondary-2: #8A6A00;
+  --on-secondary-2: #FFFFFF;
+  --secondary-2-soft: #FBF3DB;
+  --secondary-2-soft-ink: #735800;
+  --success: #1F7A4C;
+  --success-soft: #E3F5EA;
+  --warning: #A04E0C;
+  --warning-soft: #FDEBDD;
+  --danger: #B3353F;
+  --danger-soft: #FBE6E8;
+  --focus: #5B4FD1;
+  --player-bg: #000000;
+  --scrim: rgba(0, 0, 0, 0.45);
+  --shadow-float: 0 12px 32px rgba(20, 26, 34, 0.14);
+  --shadow-player: 0 20px 48px rgba(20, 26, 34, 0.18);
+}
+
+[data-theme="dim"] {
+  color-scheme: dark;
+  --bg: #121826;
+  --panel: #161D2C;
+  --surface: #1C2436;
+  --surface-raised: #242E43;
+  --line: #2C3850;
+  --line-strong: #374562;
+  --ink: #E6ECF5;
+  --ink-2: #B2BDD0;
+  --ink-muted: #8E9AB0;
+  --primary: #6AAAF6;
+  --primary-hover: #86BAF8;
+  --on-primary: #0B0E13;
+  --primary-soft: #1F3352;
+  --primary-soft-ink: #9CC6FA;
+  --primary-2: #A598FB;
+  --on-primary-2: #0B0E13;
+  --primary-2-soft: #2A2A55;
+  --primary-2-soft-ink: #C2B8FD;
+  --secondary: #63D3BD;
+  --on-secondary: #0B0E13;
+  --secondary-soft: #143235;
+  --secondary-soft-ink: #7ADCC8;
+  --secondary-2: #EBC76E;
+  --on-secondary-2: #0B0E13;
+  --secondary-2-soft: #33301E;
+  --secondary-2-soft-ink: #F2D38A;
+  --success: #66D398;
+  --success-soft: #163327;
+  --warning: #F6A365;
+  --warning-soft: #36281D;
+  --danger: #F4848B;
+  --danger-soft: #352028;
+  --focus: #C2B8FD;
+  --player-bg: #000000;
+  --scrim: rgba(0, 0, 0, 0.45);
+  --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.4);
+  --shadow-player: 0 20px 48px rgba(0, 0, 0, 0.4);
+}
+
+/*
+  Aurora — a calm, eye-friendly theme. A warm canvas off-white main area (never pure white),
+  soft sage header / rail / panel, and muted multi-colour accents: terracotta (main actions),
+  ocean blue (selected / toggles / focus), mint (playing), mustard (Next / Live). Text is a soft
+  charcoal (~12:1 on the canvas) instead of pure black, so contrast is clear without glare.
+  Every text pair meets WCAG AA (4.5:1). The video frame itself stays black.
+*/
+[data-theme="aurora"] {
+  color-scheme: light;
+  --bg: #ECE8DF;
+  --panel: #DAE4DA;
+  --surface: #F6F3EC;
+  --surface-raised: #E7E2D7;
+  --line: #D3CCBE;
+  --line-strong: #A9A193;
+  --ink: #2A2925;
+  --ink-2: #45423B;
+  --ink-muted: #57534A;
+  --primary: #B4502C;
+  --primary-hover: #9A4324;
+  --on-primary: #FFFFFF;
+  --primary-soft: #F4DDD2;
+  --primary-soft-ink: #8A381C;
+  --primary-2: #2C6E8A;
+  --on-primary-2: #FFFFFF;
+  --primary-2-soft: #D2E4EC;
+  --primary-2-soft-ink: #1D546C;
+  --secondary: #2A8364;
+  --on-secondary: #FFFFFF;
+  --secondary-soft: #D2EADD;
+  --secondary-soft-ink: #1C664C;
+  --secondary-2: #B7791F;
+  --on-secondary-2: #FFFFFF;
+  --secondary-2-soft: #F2E2BC;
+  --secondary-2-soft-ink: #6C480B;
+  --success: #2B7A4C;
+  --success-soft: #DAEEE1;
+  --warning: #97501A;
+  --warning-soft: #F6E2CD;
+  --danger: #AE3835;
+  --danger-soft: #F5D9D6;
+  --focus: #2C6E8A;
+  /* Dull warm black instead of pure black while nothing is playing. */
+  --player-bg: #2F2D2A;
+  --player-line: #3B3834;
+  --player-ink: #EFEAE0;
+  --player-ink-muted: #B9B2A5;
+  --scrim: rgba(42, 41, 37, 0.4);
+  --shadow-float: 0 12px 32px rgba(42, 41, 37, 0.14);
+  /* The player sits on a thin cream paper mat (7px + hairline edge) with a soft drop shadow. */
+  --shadow-player: 0 0 0 7px #F6F1E6, 0 0 0 8px rgba(92, 77, 61, 0.18), 0 18px 28px -12px rgba(60, 45, 30, 0.38);
+}
+
+/* Paper — near-white paper with a dot grid behind the player, white header and panels,
+   plum text, coral main buttons, lavender for active things, teal "Playing", gold "Next"/"Live". */
+[data-theme="paper"] {
+  color-scheme: light;
+  /* Softened for the eyes: off-white panels instead of pure white, and a slightly dimmer
+     dot-grid area (page ~87% brightness, panels ~93%, cards a touch lighter so they lift). */
+  --bg: #F3EFE6;
+  --panel: #FAF7F1;
+  --surface: #FCFAF6;
+  --surface-raised: #EEEADF;
+  --line: #E2DBCE;
+  --line-strong: #D2CCBF;
+  --ink: #2B2640;
+  --ink-2: #4A4462;
+  --ink-muted: #6E6656;
+  --primary: #FF9A7D;
+  --primary-hover: #FF8762;
+  --on-primary: #2B2640;
+  --primary-soft: #FFEDE6;
+  --primary-soft-ink: #A3402A;
+  --primary-2: #6B55C9;
+  --on-primary-2: #FFFFFF;
+  --primary-2-soft: #EEEAFB;
+  --primary-2-soft-ink: #4F3DA8;
+  --secondary: #0B7D6D;
+  --on-secondary: #FFFFFF;
+  --secondary-soft: #E0F4F0;
+  --secondary-soft-ink: #0A6B5E;
+  --secondary-2: #8A6A00;
+  --on-secondary-2: #FFFFFF;
+  --secondary-2-soft: #FFF1C9;
+  --secondary-2-soft-ink: #6B5100;
+  --success: #1F7A4C;
+  --success-soft: #E3F5EA;
+  --warning: #A04E0C;
+  --warning-soft: #FDEBDD;
+  --danger: #B3353F;
+  --danger-soft: #FBE6E8;
+  --focus: #6B55C9;
+  --player-bg: #000000;
+  --scrim: rgba(43, 38, 64, 0.45);
+  --shadow-float: 0 12px 32px rgba(43, 38, 64, 0.12);
+  --shadow-player: 0 16px 40px rgba(43, 38, 64, 0.18);
+}

@@ -1,0 +1,76 @@
+import { db } from '@/lib/db';
+
+export const historyRepo = {
+  all: () => db.history.orderBy('playedAt').reverse().toArray(),
+
+  /** One row per video; playing again bumps playedAt and playCount. */
+  async upsert(video) {
+    await db.transaction('rw', db.history, async () => {
+      const prev = await db.history.get(video.id);
+      await db.history.put({
+        videoId: video.id,
+        title: video.title,
+        channelId: video.channelId ?? '',
+        channelTitle: video.channelTitle ?? '',
+        thumbnailUrl: video.thumbnailUrl,
+        durationSec: video.durationSec ?? 0,
+        liveStatus: video.liveStatus ?? 'none',
+        embeddable: video.embeddable !== false,
+        playedAt: Date.now(),
+        playCount: (prev?.playCount ?? 0) + 1,
+      });
+    });
+  },
+
+  /** Keep the snapshot fresh when better details arrive after playback started. */
+  async refresh(video) {
+    const prev = await db.history.get(video.id);
+    if (!prev) return;
+    await db.history.update(video.id, {
+      title: video.title, channelTitle: video.channelTitle ?? prev.channelTitle,
+      thumbnailUrl: video.thumbnailUrl ?? prev.thumbnailUrl, durationSec: video.durationSec ?? prev.durationSec,
+    });
+  },
+
+  async remove(videoId) {
+    const row = await db.history.get(videoId);
+    if (row) await db.history.delete(videoId);
+    return row ? [row] : [];
+  },
+
+  async clear() {
+    const rows = await db.history.toArray();
+    await db.history.clear();
+    return rows;
+  },
+
+  async restore(rows) {
+    if (rows?.length) await db.history.bulkPut(rows);
+  },
+
+  countSince: (ts) => db.history.where('playedAt').aboveOrEqual(ts).count(),
+
+  /**
+   * Newest row played before `beforeTs` (or the newest overall when null) whose video is not
+   * in `excludeIds` — lets "Previous" step further back through history on each press.
+   * @param {number|null} beforeTs
+   * @param {Set<string>} excludeIds
+   */
+  async latestBefore(beforeTs, excludeIds = new Set()) {
+    const coll = beforeTs == null ? db.history.orderBy('playedAt') : db.history.where('playedAt').below(beforeTs);
+    return (await coll.reverse().filter((r) => !excludeIds.has(r.videoId)).first()) ?? null;
+  },
+};
+
+export function historyRowToVideo(row) {
+  return {
+    id: row.videoId,
+    title: row.title,
+    channelId: row.channelId,
+    channelTitle: row.channelTitle,
+    thumbnailUrl: row.thumbnailUrl,
+    durationSec: row.durationSec,
+    liveStatus: row.liveStatus,
+    embeddable: row.embeddable,
+  };
+}

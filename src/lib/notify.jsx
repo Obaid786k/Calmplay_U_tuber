@@ -1,0 +1,51 @@
+import { toast } from 'sonner';
+import { CheckIcon, InfoIcon, AlertIcon, ErrorIcon, CloseIcon } from '@/components/icons';
+
+const ICONS = { success: CheckIcon, info: InfoIcon, warning: AlertIcon, error: ErrorIcon };
+// Quick, glanceable toasts. Hovering a toast pauses it (sonner), so it never vanishes mid-read.
+const DURATION = { success: 1600, info: 1600, warning: 2400, error: 3200 };
+// Toasts with a button (Undo, View, Open, Refresh) stay a little longer so the button can be pressed.
+const WITH_ACTION = 4000;
+
+function ToastCard({ id, type, title, detail, action }) {
+  const Icon = ICONS[type];
+  return (
+    <div className={`cp-toast cp-toast-${type}`} role={type === 'error' ? 'alert' : 'status'}>
+      <span className="cp-toast-icon"><Icon size={14} strokeWidth={2.2} /></span>
+      <div className="min-w-0 flex-1">
+        <div className="cp-toast-title">{title}</div>
+        {detail ? <div className="cp-toast-detail">{detail}</div> : null}
+      </div>
+      {action ? (
+        <button type="button" className="cp-toast-action" onClick={() => { action.onClick(); toast.dismiss(id); }}>
+          {action.label}
+        </button>
+      ) : null}
+      <button type="button" className="ib ib-ghost ib-sm" aria-label="Dismiss" onClick={() => toast.dismiss(id)}>
+        <CloseIcon size={12} strokeWidth={2} />
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The only way the app shows toasts. Pass `id` so repeats replace instead of stacking.
+ * @param {'success'|'info'|'warning'|'error'} type
+ * @param {string} title
+ * @param {{ detail?: string, action?: {label:string,onClick:()=>void}, id?: string }} [opts]
+ */
+function show(type, title, opts = {}) {
+  const duration = opts.action ? WITH_ACTION : DURATION[type];
+  return toast.custom((id) => <ToastCard id={id} type={type} title={title} detail={opts.detail} action={opts.action} />, {
+    id: opts.id,
+    duration,
+    unstyled: true,
+  });
+}
+
+export const notify = {
+  success: (title, opts) => show('success', title, opts),
+  info: (title, opts) => show('info', title, opts),
+  warning: (title, opts) => show('warning', title, opts),
+  error: (title, opts) => show('error', title, opts),
+};
