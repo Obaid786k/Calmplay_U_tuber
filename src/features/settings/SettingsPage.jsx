@@ -4,15 +4,18 @@ import { useHistory } from '@/features/history/useHistory';
 import { useQueue } from '@/features/queue/useQueue';
 import { usePlayer } from '@/features/player/PlayerProvider';
 import { useUi } from '@/features/ui/UiProvider';
-import { deleteAllData } from '@/lib/db';
+import { db, deleteAllData, protectStorage, storageInfo } from '@/lib/db';
+import { downloadBackup, readBackupFile, restoreBackup, summarize } from '@/lib/backup';
 import { notify } from '@/lib/notify';
-import { APP_VERSION, REGIONS, RETENTION_DAYS } from '@/config/app';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { APP_VERSION, REGIONS, MAX_QUEUE } from '@/config/app';
 import Dialog from '@/components/ui/Dialog';
 import InstallButton from '@/features/pwa/InstallButton';
 import { useInstallState } from '@/features/pwa/installPrompt';
 import { checkForUpdate } from '@/features/pwa/UpdatePrompt';
 import {
   BackIcon, KeyboardIcon, UserIcon, SunIcon, AutoplayIcon, SearchIcon, HistoryIcon, InfoIcon, CheckIcon, DeleteIcon, AlertIcon,
+  ArchiveIcon, DownloadIcon, UploadIcon,
 } from '@/components/icons';
 
 const SECTIONS = [
@@ -21,6 +24,7 @@ const SECTIONS = [
   { id: 'playback', label: 'Playback', Icon: AutoplayIcon },
   { id: 'links', label: 'Links & search', Icon: SearchIcon },
   { id: 'privacy', label: 'History & privacy', Icon: HistoryIcon },
+  { id: 'backup', label: 'Backup & restore', Icon: ArchiveIcon },
   { id: 'app', label: 'App', Icon: InfoIcon },
 ];
 
@@ -50,6 +54,13 @@ export default function SettingsPage() {
   const [confirm, setConfirm] = useState(false);
   const [active, setActive] = useSectionSpy();
 
+  const watchRows = useLiveQuery(() => db.watch.count(), [], 0);
+  async function clearStats() {
+    const rows = await db.watch.toArray();
+    await db.watch.clear();
+    notify.info('Stats cleared', { id: 'stats-cleared', action: { label: 'Undo', onClick: () => db.watch.bulkPut(rows) } });
+  }
+
   async function wipe() {
     setConfirm(false);
     reset();
@@ -66,7 +77,7 @@ export default function SettingsPage() {
   }
 
   return (
-    <section aria-labelledby="settings-title" className="page-in mx-auto flex w-full max-w-[1100px] flex-col gap-5">
+    <section aria-labelledby="settings-title" className="page-in mx-auto flex w-full max-w-275 flex-col gap-5">
       <header className="flex items-center gap-3">
         <button type="button" className="ib ib-ghost" onClick={closePage} aria-label="Back to player" title="Back to player  Esc">
           <BackIcon size={18} />
@@ -96,7 +107,7 @@ export default function SettingsPage() {
           ))}
         </nav>
 
-        <div className="flex min-w-0 max-w-[780px] flex-col gap-9">
+        <div className="flex min-w-0 max-w-195 flex-col gap-9">
           <Section id="profile" Icon={UserIcon} title="Profile" description="How you appear in Calmplay.">
             <Card>
               <Row title="Display name" description="Shown on your avatar in the sidebar." htmlFor="settings-name">
@@ -132,12 +143,21 @@ export default function SettingsPage() {
 
           <Section id="playback" Icon={AutoplayIcon} title="Playback" description="What happens when a video ends, and around the player.">
             <Card>
+              <Row title="Adding to the queue" description={s.queueAddMode === 'end' ? 'Videos you add wait at the end of the queue.' : 'Videos you add play right after the current one, in the order you add them.'}>
+                <div className="seg w-56 grid-cols-2" role="radiogroup" aria-label="Adding to the queue">
+                  {[['next', 'Play next'], ['end', 'Add to end']].map(([id, label]) => (
+                    <button key={id} type="button" role="radio" aria-checked={s.queueAddMode === id} aria-pressed={s.queueAddMode === id} onClick={() => set('queueAddMode')(id)}>{label}</button>
+                  ))}
+                </div>
+              </Row>
               <ToggleRow title="Continue playing on reload" description="When you reopen Calmplay, the last video carries on from where you left off." checked={s.resumeOnStart} onChange={set('resumeOnStart')} />
               <ToggleRow title="Autoplay next video" description="Starts the next video in your queue when one ends." checked={s.autoplayNext} onChange={set('autoplayNext')} />
               <ToggleRow title="Keep playing in background" description="The next video starts even when this tab isn't open." checked={s.backgroundPlay} onChange={set('backgroundPlay')} />
               <ToggleRow title="Loop queue" description="Videos stay in the queue and it starts over after the last one." checked={s.loopQueue} onChange={set('loopQueue')} />
+              <ToggleRow title="Captions" description="Show captions on every video that has them (in your language when there is one). Shortcut: C." checked={s.captions} onChange={set('captions')} />
               <ToggleRow title="Repeat this video" description="Plays the current video again and again." checked={s.repeatOne} onChange={set('repeatOne')} />
-              <ToggleRow title={'Show "Up next" suggestions'} description="Suggestions under the player. Off gives the player more room." checked={s.showSuggestions} onChange={set('showSuggestions')} />
+              <ToggleRow title={'Keep "Mix for you" open'} description="Suggestions from your history and playlists under the player (made on this device). Off: a slim bar — scroll down or click it to open — and the player gets more room." checked={s.showSuggestions} onChange={set('showSuggestions')} />
+              <ToggleRow title="Chapters follow the video" description="In the Chapters panel (O), the playing chapter stays in view (Sync)." checked={s.chaptersSync} onChange={set('chaptersSync')} />
             </Card>
           </Section>
 
@@ -170,9 +190,11 @@ export default function SettingsPage() {
             </Card>
           </Section>
 
-          <Section id="privacy" Icon={HistoryIcon} title="History & privacy" description={`Everything stays on this device. History is kept for ${RETENTION_DAYS} days.`}>
+          <Section id="privacy" Icon={HistoryIcon} title="History & privacy" description="Everything stays on this device. Your history, queue, playlists, notes and stats are kept until you delete them.">
             <Card>
-              <ToggleRow title="Save watch history" description="Videos you play show up in History and Recent." checked={s.historyEnabled} onChange={set('historyEnabled')} />
+              <StorageRow />
+              <ToggleRow title="Save watch history" description="Videos you play show up in Library → History and Recent." checked={s.historyEnabled} onChange={set('historyEnabled')} />
+              <ToggleRow title="Count watch time" description={s.historyEnabled ? 'For Stats (G): how long videos play each day. Only video and channel ids and the time are kept.' : 'For Stats (G). Off while watch history is off.'} checked={s.statsEnabled && s.historyEnabled} onChange={set('statsEnabled')} disabled={!s.historyEnabled} />
               <Row
                 title="Clear watch history"
                 description={historyRows.length ? `Removes the ${historyRows.length} video${historyRows.length === 1 ? '' : 's'} in your history. You can undo right after.` : 'Your history is empty.'}
@@ -181,19 +203,26 @@ export default function SettingsPage() {
               </Row>
               <Row
                 title="Clear queue"
-                description={queueRows.length ? `Removes the ${queueRows.length} video${queueRows.length === 1 ? '' : 's'} waiting to play. You can undo right after.` : 'Your queue is empty.'}
+                description={queueRows.length ? `Removes the ${queueRows.length} video${queueRows.length === 1 ? '' : 's'} waiting to play (it holds up to ${MAX_QUEUE}). You can undo right after.` : `Your queue is empty. It holds up to ${MAX_QUEUE} videos.`}
               >
                 <button type="button" className="btn" onClick={clearQueue} disabled={!queueRows.length}>Clear queue</button>
+              </Row>
+              <Row title="Clear stats" description={watchRows ? 'Removes the watch time Stats counted. You can undo right after.' : 'No watch time counted yet.'}>
+                <button type="button" className="btn" onClick={clearStats} disabled={!watchRows}>Clear stats</button>
               </Row>
             </Card>
             <div className="overflow-hidden rounded-2xl border border-danger/50 bg-danger-soft/40">
               <Row
                 title={<span className="flex items-center gap-2 text-danger"><AlertIcon size={16} />Delete all data</span>}
-                description="Your queue, history, searches and settings on this device. This can't be undone."
+                description="Your queue, history, playlists, notes, stats, searches and settings on this device. This can't be undone."
               >
                 <button type="button" className="btn btn-danger" onClick={() => setConfirm(true)}><DeleteIcon size={16} />Delete everything</button>
               </Row>
             </div>
+          </Section>
+
+          <Section id="backup" Icon={ArchiveIcon} title="Backup & restore" description="Keep a copy of your Calmplay in a file — to move to another browser or device, or just to be safe.">
+            <BackupCard />
           </Section>
 
           <Section id="app" Icon={InfoIcon} title="App" description="Shortcuts, installing and updates.">
@@ -220,7 +249,7 @@ export default function SettingsPage() {
         title="Delete all data?"
         footer={(<><button type="button" className="btn btn-ghost" onClick={() => setConfirm(false)}>Cancel</button><button type="button" className="btn btn-danger" onClick={wipe}>Delete everything</button></>)}
       >
-        This removes your queue, history, searches and settings from this device. It can't be undone.
+        This removes your queue, history, playlists, notes, stats, searches and settings from this device. It can't be undone.
       </Dialog>
     </section>
   );
@@ -273,6 +302,119 @@ function Section({ id, Icon, title, description, children }) {
   );
 }
 
+/** How much is stored, and whether the browser may clear it on its own when space runs low. */
+function StorageRow() {
+  const [info, setInfo] = useState(null);
+  const [asking, setAsking] = useState(false);
+  const load = () => storageInfo().then(setInfo);
+  useEffect(() => { load(); }, []);
+  if (!info) return null;
+  const used = info.usedBytes == null ? null : info.usedBytes < 1024 * 1024
+    ? `${Math.max(1, Math.round(info.usedBytes / 1024))} KB`
+    : `${(info.usedBytes / (1024 * 1024)).toFixed(1)} MB`;
+  async function protect() {
+    setAsking(true);
+    const ok = await protectStorage();
+    setAsking(false);
+    await load();
+    if (ok) notify.success('Your data is protected', { id: 'storage' });
+    else notify.info("The browser didn't allow it yet", { id: 'storage', detail: 'Installing Calmplay as an app usually does it.' });
+  }
+  return (
+    <Row
+      title="Storage on this device"
+      description={`${used ? `${used} used · ` : ''}${info.persisted
+        ? 'Protected: the browser keeps it even when space runs low.'
+        : 'Not protected yet: if the disk gets very full, the browser may clear it.'}`}
+    >
+      {info.persisted
+        ? <span className="badge badge-playing"><CheckIcon size={12} />Protected</span>
+        : <button type="button" className="btn" onClick={protect} disabled={asking}>Protect</button>}
+    </Row>
+  );
+}
+
+/** Download a backup file; restore one (merge into what's here, or replace it). */
+function BackupCard() {
+  const fileRef = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState(null); // a checked backup waiting for "merge / replace"
+
+  async function backUp() {
+    setBusy(true);
+    try {
+      const n = await downloadBackup();
+      notify.success('Backup saved', { id: 'backup', detail: `${n.history} in history · ${n.queue} in queue${n.playlists ? ` · ${n.playlists} playlists` : ''}` });
+    } catch {
+      notify.warning("Couldn't create the backup", { id: 'backup' });
+    } finally { setBusy(false); }
+  }
+
+  async function chosen(e) {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // choosing the same file again still fires
+    if (!file) return;
+    try {
+      setPending(await readBackupFile(file));
+    } catch (err) {
+      notify.warning("Couldn't restore", { id: 'backup', detail: err.message });
+    }
+  }
+
+  async function restore(mode) {
+    const doc = pending;
+    setPending(null);
+    setBusy(true);
+    try {
+      const r = await restoreBackup(doc, mode);
+      notify.success(mode === 'replace' ? 'Backup restored' : 'Backup merged', {
+        id: 'backup',
+        detail: `${r.history} history · ${r.queue} queue${mode === 'merge' ? ' added' : ''}`,
+      });
+    } catch {
+      notify.warning("Couldn't restore that backup", { id: 'backup', detail: 'Nothing was changed.' });
+    } finally { setBusy(false); }
+  }
+
+  const sum = pending ? summarize(pending) : null;
+  const when = sum?.exportedAt ? new Date(sum.exportedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : null;
+  return (
+    <>
+      <Card>
+        <Row title="Back up" description="Saves your history, queue, playlists, notes, stats and settings to a file on this device. Videos themselves aren't included — only the links and details.">
+          <button type="button" className="btn" onClick={backUp} disabled={busy}><DownloadIcon size={16} />Download backup</button>
+        </Row>
+        <Row title="Restore" description="Load a Calmplay backup file. You'll choose whether to merge it with what's here or replace it.">
+          <input ref={fileRef} type="file" accept=".json,application/json" className="hidden" onChange={chosen} aria-label="Backup file" />
+          <button type="button" className="btn" onClick={() => fileRef.current?.click()} disabled={busy}><UploadIcon size={16} />Restore from file</button>
+        </Row>
+      </Card>
+      <Dialog
+        open={!!pending}
+        onClose={() => setPending(null)}
+        title="Restore this backup?"
+        footer={(
+          <>
+            <button type="button" className="btn btn-ghost" onClick={() => setPending(null)}>Cancel</button>
+            <button type="button" className="btn" onClick={() => restore('replace')}>Replace everything</button>
+            <button type="button" className="btn btn-primary" onClick={() => restore('merge')}>Merge</button>
+          </>
+        )}
+      >
+        {sum ? (
+          <div className="flex flex-col gap-3">
+            <p className="m-0">{when ? `Made ${when}. ` : ''}It has {sum.history} video{sum.history === 1 ? '' : 's'} in history, {sum.queue} in the queue{sum.playlists ? `, ${sum.playlists} playlist${sum.playlists === 1 ? '' : 's'}` : ''}{sum.notes ? `, ${sum.notes} note${sum.notes === 1 ? '' : 's'}` : ''} and your settings.</p>
+            <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-[13px] text-ink-muted">
+              <li><b className="text-ink">Merge</b> keeps everything here and adds what's new.</li>
+              <li><b className="text-ink">Replace everything</b> deletes this device's data first.</li>
+            </ul>
+          </div>
+        ) : null}
+      </Dialog>
+    </>
+  );
+}
+
 function Card({ children }) {
   return <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">{children}</div>;
 }
@@ -292,14 +434,15 @@ function Row({ title, description, htmlFor, children }) {
 }
 
 /** The whole row is the switch: bigger target, one tab stop. */
-function ToggleRow({ title, description, checked, onChange }) {
+function ToggleRow({ title, description, checked, onChange, disabled = false }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={!!checked}
       onClick={() => onChange(!checked)}
-      className="row flex min-h-14 w-full items-center justify-between gap-6 bg-transparent px-4 py-3 text-left"
+      disabled={disabled}
+      className="row flex disabled:cursor-not-allowed disabled:opacity-55 min-h-14 w-full items-center justify-between gap-6 bg-transparent px-4 py-3 text-left"
     >
       <span className="min-w-0">
         <span className="block text-sm font-semibold text-ink">{title}</span>
@@ -317,11 +460,11 @@ function MiniUi() {
       <span className="h-3 w-full shrink-0 border-b border-line bg-panel" />
       <span className="flex flex-1 gap-1.5 p-2">
         <span className="flex flex-1 flex-col gap-1">
-          <span className="flex-1 rounded-[4px] bg-[var(--player-bg)]" />
+          <span className="flex-1 rounded-sm bg-(--player-bg)" />
           <span className="h-1.5 w-3/4 rounded-full bg-ink/70" />
           <span className="h-1.5 w-1/2 rounded-full bg-ink-muted/60" />
         </span>
-        <span className="flex w-1/3 flex-col gap-1 rounded-[4px] bg-panel p-1">
+        <span className="flex w-1/3 flex-col gap-1 rounded-sm bg-panel p-1">
           <span className="h-2 rounded-sm bg-primary" />
           <span className="h-2 rounded-sm bg-secondary" />
           <span className="h-2 rounded-sm bg-surface-raised" />

@@ -12,11 +12,11 @@ import { recentSearches } from '@/features/search/recentSearches';
 import { formatAgo, formatCount } from '@/lib/format';
 import VideoRow from '@/components/ui/VideoRow';
 import EmptyState, { Overline, RowSkeletons } from '@/components/ui/EmptyState';
-import { BackIcon, PlusIcon, SearchIcon, CloseIcon, HistoryIcon, InfoIcon } from '@/components/icons';
+import { BackIcon, PlusIcon, SearchIcon, CloseIcon, HistoryIcon, InfoIcon, BookmarkIcon } from '@/components/icons';
 
 /** Search results in the right panel. Only runs on an explicit submit (quota is precious). */
 export default function SearchView() {
-  const { searchQuery, clearSearch, runSearch } = useUi();
+  const { searchQuery, clearSearch, runSearch, openSave } = useUi();
   const { settings } = useSettings();
   const { playNow } = usePlayer();
   const { add } = useQueue();
@@ -70,7 +70,12 @@ export default function SearchView() {
                 video={v}
                 onPlay={() => playNow(v)}
                 meta={[v.channelTitle, v.viewCount != null ? `${formatCount(v.viewCount)} views` : null, formatAgo(v.publishedAt)].filter(Boolean).join(' · ')}
-                actions={<button type="button" className="ib ib-ghost" style={{ '--size': '34px' }} onClick={() => add([v])} aria-label={`Add to queue: ${v.title}`} title="Add to queue"><PlusIcon size={16} strokeWidth={2} /></button>}
+                actions={(
+                  <>
+                    <button type="button" className="ib ib-ghost ib-sec" style={{ '--size': '34px' }} onClick={() => openSave([v])} aria-label={`Save to playlist: ${v.title}`} title="Save to playlist"><BookmarkIcon size={16} /></button>
+                    <button type="button" className="ib ib-ghost" style={{ '--size': '34px' }} onClick={() => add([v])} aria-label={`Add to queue: ${v.title}`} title="Add to queue"><PlusIcon size={16} strokeWidth={2} /></button>
+                  </>
+                )}
               />
             ))}
             {query.hasNextPage ? (

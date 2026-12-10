@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -13,7 +13,7 @@ import App from '@/App';
 // A stand-in for the YouTube IFrame API that records every call the app makes to the player.
 const yt = vi.hoisted(() => {
   const calls = { players: 0, load: 0, cue: 0, play: 0, pause: 0, stop: 0, destroy: 0 };
-  const state = { iframe: null, player: null, loaded: [], loadArgs: [], ytState: 1, seeks: [], rate: 1, volume: 50, muted: false };
+  const state = { iframe: null, player: null, loaded: [], loadArgs: [], ytState: 1, seeks: [], rate: 1, volume: 50, muted: false, modules: [], captionTrack: null };
   class FakePlayer {
     constructor(mount, opts) {
       calls.players += 1;
@@ -47,6 +47,10 @@ const yt = vi.hoisted(() => {
     setPlaybackRate(r) { state.rate = r; }
     destroy() { calls.destroy += 1; }
     getCurrentTime() { return 42; }
+    loadModule(m) { state.modules.push(`load ${m}`); }
+    unloadModule(m) { state.modules.push(`unload ${m}`); }
+    getOption(m, k) { return k === 'tracklist' ? [{ languageCode: 'hi' }, { languageCode: 'en' }] : null; }
+    setOption(m, k, v) { if (k === 'track') state.captionTrack = v; }
     getDuration() { return 213; }
   }
   return { calls, state, FakePlayer };
@@ -109,6 +113,9 @@ beforeAll(() => {
   })));
 });
 
+// Each test starts like a fresh visit: no "continue where you left off" from an earlier test.
+beforeEach(() => { localStorage.removeItem('calmplay-resume'); });
+
 afterAll(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -164,24 +171,16 @@ describe('pages, the floating mini player and the video', () => {
       expect(ctx.player.status).toBe('playing');
     };
 
-    // ---- suggestions: hidden by default, the arrow button opens / closes them ----
-    const sugButton = () => host.querySelector('section[aria-label="Suggestions"] button[aria-expanded]');
-    expect(sugButton().getAttribute('aria-expanded')).toBe('false');
-    expect(sugButton().textContent).toContain('Up next for you');
-    expect(host.querySelector('#suggestions-list')).toBe(null);
-    await act(async () => { sugButton().click(); });
-    await until(() => host.querySelector('#suggestions-list'), 'suggestions to open');
-    expect(sugButton().getAttribute('aria-expanded')).toBe('true');
-    expect(host.querySelector('section[aria-label="Suggestions"]').dataset.suggestions).toBe('open');
-    untouched();
-    await act(async () => { sugButton().click(); });
-    await until(() => !host.querySelector('#suggestions-list'), 'suggestions to close');
+    // ---- suggestions: switched off for now (FEATURES.suggestions) — no section, no /trending call ----
+    expect(host.querySelector('section[aria-label="Suggestions"]')).toBe(null);
+    expect(fetch.mock.calls.some(([url]) => String(url).includes('/trending'))).toBe(false);
     untouched();
     expect(yt.calls).toEqual(before);
 
-    // ---- 1. open History (H): mini player at the saved position, still playing ----
+    // ---- 1. open the Library (H, History tab): mini player at the saved position, still playing ----
     await press('h');
-    await until(() => host.querySelector('#history-title'), 'the History page');
+    await until(() => host.querySelector('#library-title'), 'the Library page');
+    expect(host.querySelector('#library-tab-history').getAttribute('aria-selected')).toBe('true');
     expect(dock.dataset.mode).toBe('mini');
     expect(dock.style.left).toBe('100px');
     expect(dock.style.top).toBe('120px');
@@ -192,7 +191,7 @@ describe('pages, the floating mini player and the video', () => {
     untouched();
     expect(yt.calls).toEqual(before);
     const navButton = (label) => [...host.querySelector('nav[aria-label="Main"]').querySelectorAll('button')].find((b) => b.textContent === label);
-    expect(navButton('History').getAttribute('aria-current')).toBe('true');
+    expect(navButton('Library').getAttribute('aria-current')).toBe('true');
 
     // ---- drag: pointer events, iframe ignores the pointer meanwhile, clamped, saved ----
     await pointer(bar, 'pointerdown', 110, 130);
@@ -214,7 +213,7 @@ describe('pages, the floating mini player and the video', () => {
     await resizeTo(1024, 768);
     expect(dock.style.left).toBe(`${maxX}px`);
 
-    // ---- 2. History → Settings (,): mini player stays where it is, still playing ----
+    // ---- 2. Library → Settings (,): mini player stays where it is, still playing ----
     await press(',');
     await until(() => host.querySelector('#settings-title'), 'the Settings page');
     expect(ctx.ui.mainView).toBe('settings');
@@ -250,7 +249,7 @@ describe('pages, the floating mini player and the video', () => {
 
     // ---- Close (×) on the mini player: pauses and hides it until back to the player ----
     await act(async () => { ctx.ui.openHistory(); });
-    await until(() => host.querySelector('#history-title'), 'the History page again');
+    await until(() => host.querySelector('#library-title'), 'the Library page again');
     expect(dock.dataset.mode).toBe('mini');
     await act(async () => { dock.querySelector('[aria-label="Close mini player"]').click(); });
     expect(yt.calls.pause).toBe(before.pause + 1);
@@ -568,6 +567,18 @@ describe('keyboard shortcuts', () => {
     expect(host.querySelector('section[aria-label="Now playing"]').closest('.hidden')).not.toBe(null);
     expect(host.querySelector('nav[aria-label="Main"]')).toBe(null);
     expect(document.documentElement.dataset.chrome).toBe(undefined);
+    // Cinema look: the dark room with the video's glow, the "Now showing" bar instead of the top
+    // bar, and the cinema controls under the video.
+    expect(document.documentElement.dataset.cinema).toBe('');
+    expect(host.querySelector('.cinema-backdrop .cinema-ambient')).not.toBe(null);
+    expect(host.querySelector('#search-input')).toBe(null);
+    expect(host.querySelector('header .cinema-eyebrow').textContent).toBe('Now showing');
+    const cinema = host.querySelector('[aria-label="Cinema controls"]');
+    expect(cinema.classList.contains('chrome-fade')).toBe(true);
+    const p0 = yt.calls.pause + yt.calls.play;
+    await act(async () => { cinema.querySelector('.cinema-btn-main').click(); });
+    expect(yt.calls.pause + yt.calls.play).toBe(p0 + 1);
+    await until(() => host.querySelector('.cinema-seek')?.getAttribute('aria-valuenow') === '42', 'the seek line at 0:42');
     await until(() => document.documentElement.dataset.chrome === 'idle', 'the controls to fade (mouse resting)');
     expect(host.querySelector('header .chrome-fade')).not.toBe(null);
     await act(async () => { window.dispatchEvent(new MouseEvent('pointermove', { bubbles: true })); });
@@ -580,6 +591,9 @@ describe('keyboard shortcuts', () => {
     await key('Escape');
     expect(ctx.ui.focusMode).toBe(false);
     expect(document.documentElement.dataset.chrome).toBe(undefined);
+    expect(document.documentElement.dataset.cinema).toBe(undefined);
+    expect(host.querySelector('.cinema-backdrop')).toBe(null);
+    expect(host.querySelector('#search-input')).not.toBe(null);
 
     await act(async () => { root.unmount(); });
     host.remove();
@@ -718,6 +732,10 @@ describe('continue playing on reload', () => {
     await until(() => ctx.player.status === 'playing' && ctx.player.current?.id === last.id, 'it to play');
     expect((await queueRepo.all()).map((r) => r.videoId)).toEqual([last.id]); // in the queue as Playing
     expect((await historyRepo.all())[0].playCount).toBe(1); // carrying on is not a new play
+    // The saved place moved out of the settings table (writing it there every 5 s re-rendered
+    // the whole app) into its own localStorage key.
+    expect(await db.settings.get('resume')).toBe(undefined);
+    expect(JSON.parse(localStorage.getItem('calmplay-resume'))).toMatchObject({ video: { id: last.id }, positionSec: 125 });
 
     // The browser blocks sound on this fresh page → plays muted, then sound on at the first key.
     const plays = yt.calls.play;
@@ -846,4 +864,600 @@ describe('background play', () => {
     await act(async () => { root.unmount(); });
     host.remove();
   });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Fixes: "Next" follows the queue order after a shuffle / drag; Space pauses while loading;
+// on the History / Settings pages ↑ ↓ scroll and Space works on controls reached with Tab.
+// New: sleep timer, lock screen / media keys (Media Session).
+// ---------------------------------------------------------------------------------------------
+describe('queue order, keys on pages, sleep timer and media keys', () => {
+  it('works together', async () => {
+    const { queueRepo } = await import('@/features/queue/queueRepo');
+    const vid = (id, title) => ({ ...VIDEO, id: id.padEnd(11, 'q'), title });
+    const [A, B, C, D] = [vid('orda', 'Order A'), vid('ordb', 'Order B'), vid('ordc', 'Order C'), vid('ordd', 'Order D')];
+    const ended = () => act(async () => { yt.state.player.opts.events.onStateChange({ data: 0 }); });
+    const lastLoaded = () => yt.state.loaded[yt.state.loaded.length - 1];
+    const key = (k, opts = {}, target = window) => act(async () => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: k, code: k === ' ' ? 'Space' : undefined, bubbles: true, cancelable: true, ...opts }));
+      target.dispatchEvent(new KeyboardEvent('keyup', { key: k, code: k === ' ' ? 'Space' : undefined, bubbles: true, cancelable: true, ...opts }));
+    });
+
+    // A stand-in for the browser's Media Session (lock screen, notification, media keys).
+    const handlers = {};
+    const session = { metadata: null, playbackState: 'none', setActionHandler: (a, fn) => { handlers[a] = fn; }, setPositionState: () => {} };
+    Object.defineProperty(navigator, 'mediaSession', { configurable: true, value: session });
+    window.MediaMetadata = class { constructor(m) { Object.assign(this, m); } };
+
+    await db.open();
+    await Promise.all([db.queue.clear(), db.history.clear(), db.settings.clear()]);
+    await queueRepo.addMany([A, B, C, D]);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <UiProvider><PlayerProvider><App /><Probe /></PlayerProvider></UiProvider>
+        </QueryClientProvider>,
+      );
+    });
+    await until(() => host.querySelectorAll('aside li').length === 4, 'the queue to show 4 rows');
+
+    // ---- 1. Play A (top row), then drag it to 3rd place: Next must be D (the row after A NOW),
+    // not B (the row after where A was when it started).
+    const rows = await queueRepo.all();
+    await act(async () => { await ctx.player.playFromQueue(rows[0].id); });
+    await until(() => ctx.player.status === 'playing' && ctx.player.current?.id === A.id, 'A to play');
+    await act(async () => { await queueRepo.reorder([rows[1].id, rows[2].id, rows[0].id, rows[3].id]); });
+    await until(() => [...host.querySelectorAll('aside li')].some((li) => li.textContent.includes('Next') && li.textContent.includes('Order D')), 'D marked Next');
+    await ended();
+    await until(() => lastLoaded() === D.id, 'D (the row after A in the new order)');
+    await until(() => ctx.player.status === 'playing' && ctx.player.current?.id === D.id, 'D to play');
+
+    // Media Session: title + channel on the lock screen, and its buttons drive the player.
+    await until(() => session.metadata?.title === 'Order D', 'the lock-screen title');
+    expect(session.metadata.artist).toBe('Test channel');
+    expect(session.playbackState).toBe('playing');
+    const pauses = yt.calls.pause;
+    await act(async () => { handlers.pause(); });
+    expect(yt.calls.pause).toBe(pauses + 1);
+    await act(async () => { handlers.seekforward({}); });
+    expect(yt.state.seeks.at(-1)).toBe(52); // fake time 42 + 10
+    const loads = yt.state.loaded.length;
+    await act(async () => { handlers.nexttrack(); });
+    await until(() => yt.state.loaded.length === loads + 1, 'the media key Next');
+    await until(() => ctx.player.status === 'playing', 'the next video to play');
+
+    // ---- 2. Space pauses while the video is still buffering / loading (it used to "play").
+    await act(async () => { yt.state.player.opts.events.onStateChange({ data: 3 }); });
+    expect(ctx.player.status).toBe('buffering');
+    let p = yt.calls.pause;
+    await key(' ');
+    expect(yt.calls.pause).toBe(p + 1);
+    // Still loading, and YouTube starts it anyway: paused again, once.
+    p = yt.calls.pause;
+    await act(async () => {
+      await ctx.player.playNow(vid('ordx', 'Order X'));
+      ctx.player.togglePlay();
+    });
+    // one pause right away, one more the moment it started anyway — and no more than that
+    await until(() => yt.calls.pause === p + 2, 'the early pause to hold when it starts');
+    await flush();
+    expect(yt.calls.pause).toBe(p + 2);
+
+    // ---- 3. Settings page: ↑ / ↓ scroll the page instead of changing the volume ...
+    await act(async () => { ctx.ui.openSettings(); });
+    await until(() => host.querySelector('[role="switch"]'), 'the Settings page');
+    yt.state.volume = 50;
+    const down = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
+    await act(async () => { host.querySelector('main').dispatchEvent(down); });
+    expect(yt.state.volume).toBe(50);
+    expect(down.defaultPrevented).toBe(false); // left to the browser → it scrolls
+    // ... and Space on a switch reached with Tab flips the switch, not the video.
+    const sw = host.querySelector('[role="switch"]');
+    const before = sw.getAttribute('aria-checked');
+    p = yt.calls.pause + yt.calls.play;
+    await key('Tab');
+    sw.focus();
+    await act(async () => {
+      sw.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }));
+      sw.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', code: 'Space', bubbles: true, cancelable: true }));
+      sw.click(); // what the browser does for Space on a focused button
+    });
+    await until(() => sw.getAttribute('aria-checked') !== before, 'the switch to flip');
+    expect(yt.calls.pause + yt.calls.play).toBe(p);
+    // After a CLICK (pointer) Space is the player's again.
+    await act(async () => { sw.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); });
+    await key(' ', {}, sw);
+    expect(yt.calls.pause + yt.calls.play).toBe(p + 1);
+    await key('Escape');
+    await until(() => !host.querySelector('[role="switch"]'), 'back to the player');
+
+    // ---- Captions: C turns them on (and keeps them on for the next video), C again off;
+    // Shift + C copies the link instead.
+    yt.state.modules.length = 0;
+    await key('c');
+    await until(() => yt.state.captionTrack?.languageCode === 'en', 'captions on, in the browser language');
+    expect(yt.state.modules).toContain('load captions');
+    await until(() => host.querySelector('[aria-label="Captions"]')?.getAttribute('aria-pressed') === 'true', 'the CC button on');
+    await key('C', { shiftKey: true });
+    await until(() => /copy the link|Link copied/.test(document.querySelector('.cp-toast-title')?.textContent ?? ''), 'Shift + C copying the link');
+    expect(yt.state.modules).not.toContain('unload captions');
+    yt.state.modules.length = 0;
+    await act(async () => { await ctx.player.playNow(vid('ordc2', 'Order C2')); });
+    await until(() => ctx.player.current?.id === 'ordc2qqqqqq' && yt.state.modules.includes('load captions'), 'captions on the next video too');
+    await key('c');
+    await until(() => yt.state.modules.includes('unload captions'), 'captions off');
+    expect(await settingsRepo.get('captions')).toBe(false);
+
+    // ---- 4. Sleep timer: "end of this video" → nothing follows; time → pauses when it's due.
+    await act(async () => { await ctx.player.playNow(vid('ordy', 'Order Y')); });
+    await until(() => ctx.player.status === 'playing' && ctx.player.current?.id === 'ordyqqqqqqq', 'Y to play');
+    const sleepBtn = () => host.querySelector('button[aria-haspopup="menu"]');
+    await act(async () => { sleepBtn().click(); });
+    const item = [...host.querySelectorAll('[role="menuitemradio"]')].find((b) => b.textContent === 'End of this video');
+    await act(async () => { item.click(); });
+    expect(ctx.player.sleep).toEqual({ atEnd: true });
+    expect(sleepBtn().getAttribute('aria-pressed')).toBe('true');
+    const loadsAtEnd = yt.state.loaded.length;
+    await ended();
+    await flush();
+    expect(yt.state.loaded.length).toBe(loadsAtEnd); // the queue did not go on
+    expect(ctx.player.note?.text).toContain('Sleep timer');
+    expect(ctx.player.sleep).toBe(null);
+
+    await act(async () => { await ctx.player.playNow(vid('ordz', 'Order Z')); });
+    await until(() => ctx.player.status === 'playing' && ctx.player.current?.id === 'ordzqqqqqqq', 'Z to play');
+    await act(async () => { ctx.player.setSleepTimer(15); });
+    expect(host.querySelector('.ib-count').textContent).toBe('15m');
+    const realNow = Date.now;
+    Date.now = () => realNow() + 16 * 60_000; // 16 minutes later (e.g. the tab was asleep)
+    p = yt.calls.pause;
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    Date.now = realNow;
+    expect(yt.calls.pause).toBe(p + 1);
+    expect(ctx.player.sleep).toBe(null);
+    expect(ctx.player.note?.text).toContain('Sleep timer: paused');
+
+    await act(async () => { root.unmount(); });
+    host.remove();
+    delete navigator.mediaSession;
+    delete window.MediaMetadata;
+  }, 20_000);
+});
+
+describe('play next, paste anywhere, drop a link and "Ends at"', () => {
+  it('works together', async () => {
+    const { queueRepo } = await import('@/features/queue/queueRepo');
+    const vid = (id, title) => ({ ...VIDEO, id: id.padEnd(11, 'p'), title });
+    const [A, B] = [vid('pna', 'Next A'), vid('pnb', 'Next B')];
+    const url = (id) => `https://www.youtube.com/watch?v=${id.padEnd(11, 'p')}`;
+    const titles = async () => (await queueRepo.all()).map((r) => r.title);
+
+    // The API knows every video asked for (title "Pasted <id>").
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (u) => {
+      const ids = decodeURIComponent(String(u).split('ids=')[1] || '').split(',').filter(Boolean);
+      return {
+        ok: true, status: 200, statusText: 'OK', headers: { get: () => null },
+        json: async () => ({ items: ids.map((id) => ({ ...VIDEO, id, title: `Pasted ${id.slice(0, 3)}` })), notFound: [] }),
+      };
+    });
+
+    await db.open();
+    await Promise.all([db.queue.clear(), db.history.clear(), db.settings.clear()]);
+    await queueRepo.addMany([A, B]);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <UiProvider><PlayerProvider><App /><Probe /></PlayerProvider></UiProvider>
+        </QueryClientProvider>,
+      );
+    });
+    await until(() => host.querySelectorAll('aside li').length === 2, 'the queue to show 2 rows');
+    const rows = await queueRepo.all();
+    await act(async () => { await ctx.player.playFromQueue(rows[0].id); });
+    await until(() => ctx.player.status === 'playing' && ctx.player.current?.id === A.id, 'A to play');
+
+    // ---- Ctrl+V outside a text box: the link plays next (default), right after A.
+    const paste = (text, target = document.body) => act(async () => {
+      const e = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(e, 'clipboardData', { value: { getData: () => text } });
+      target.dispatchEvent(e);
+    });
+    await paste(url('pnx'));
+    await until(async () => (await titles()).join() === 'Next A,Pasted pnx,Next B', 'X after A');
+    expect(ctx.player.current.id).toBe(A.id); // still playing A
+
+    // A paste inside a text box is left to the box.
+    const search = host.querySelector('#search-input');
+    search.focus();
+    await paste(url('pnq'), search);
+    await flush();
+    expect(await titles()).toHaveLength(3);
+    search.blur();
+
+    // ---- "Add to end" in Settings: a dropped link goes to the end.
+    await act(async () => { await settingsRepo.set('queueAddMode', 'end'); });
+    const drag = (type, text) => act(async () => {
+      const e = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(e, 'dataTransfer', {
+        value: { types: ['text/uri-list', 'text/plain'], getData: (t) => (t === 'text/uri-list' ? `${text}\n` : text), dropEffect: 'none' },
+      });
+      document.body.dispatchEvent(e);
+    });
+    await drag('dragover', url('pny'));
+    expect(document.querySelector('.drop-veil')).not.toBe(null);
+    await drag('drop', url('pny'));
+    expect(document.querySelector('.drop-veil')).toBe(null);
+    await until(async () => (await titles()).join() === 'Next A,Pasted pnx,Next B,Pasted pny', 'Y at the end');
+
+    // ---- "Ends at": 213 s long, at 42 s → 2:51 left; at 1.25× → 2:16 left.
+    await until(() => host.querySelector('.ends-at')?.textContent.includes('2:51 left'), 'Ends at with 2:51 left');
+    await act(async () => { ctx.player.changeSpeed(1); });
+    await until(() => host.querySelector('.ends-at')?.textContent.includes('2:16 left'), 'Ends at following the speed');
+    expect(host.querySelector('.ends-at-rate').textContent).toBe('1.25×');
+
+    await act(async () => { root.unmount(); });
+    host.remove();
+    globalThis.fetch = realFetch;
+  }, 20_000);
+});
+
+describe('playlists, the Library, multi-select and the mini player (I)', () => {
+  it('works together', async () => {
+    const { queueRepo } = await import('@/features/queue/queueRepo');
+    const { playlistRepo } = await import('@/features/playlists/playlistRepo');
+    const { historyRepo } = await import('@/features/history/historyRepo');
+    const vid = (id, title) => ({ ...VIDEO, id: id.padEnd(11, 'l'), title });
+    const [A, B, C] = [vid('pla', 'List A'), vid('plb', 'List B'), vid('plc', 'List C')];
+    const click = (el) => act(async () => { el.click(); });
+    const byText = (sel, text) => [...document.querySelectorAll(sel)].find((el) => el.textContent.includes(text));
+    const key = (k, opts = {}) => act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...opts }));
+    });
+
+    // jsdom may lack <dialog> modal support: a minimal stand-in.
+    if (!HTMLDialogElement.prototype.showModal) {
+      HTMLDialogElement.prototype.showModal = function showModal() { this.setAttribute('open', ''); };
+      HTMLDialogElement.prototype.close = function close() { this.removeAttribute('open'); this.dispatchEvent(new Event('close')); };
+    }
+
+    await db.open();
+    await Promise.all(db.tables.map((t) => t.clear()));
+    await historyRepo.upsert(B);
+    await historyRepo.upsert(C);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <UiProvider><PlayerProvider><App /><Probe /></PlayerProvider></UiProvider>
+        </QueryClientProvider>,
+      );
+    });
+    await act(async () => { await ctx.player.playNow(A); });
+    await until(() => ctx.player.status === 'playing' && ctx.player.current?.id === A.id, 'A to play');
+
+    // ---- Save under the video → no playlists yet → name the first one → saved.
+    const saveBtn = () => host.querySelector('section[aria-label="Now playing"] button[title^="Save to playlist"]');
+    expect(saveBtn().textContent).toBe('Save');
+    await click(saveBtn());
+    await until(() => document.querySelector('#new-playlist-name'), 'the new playlist form');
+    const input = document.querySelector('#new-playlist-name');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Evening mix');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => { input.form.requestSubmit(); });
+    await until(async () => (await playlistRepo.all()).length === 1, 'the playlist to exist');
+    const [list] = await playlistRepo.all();
+    expect(list.name).toBe('Evening mix');
+    expect((await playlistRepo.items(list.id)).map((i) => i.videoId)).toEqual([A.id]);
+    await until(() => saveBtn().textContent === 'Saved', 'the Save button to say Saved');
+    expect(ctx.ui.saveVideos).toBe(null);
+
+    // ---- Shift + S opens the dialog again: the playlist is ticked; a click takes it out.
+    await key('S', { shiftKey: true });
+    await until(() => document.querySelector('ul[aria-label="Your playlists"] [role="checkbox"]'), 'the playlist list');
+    const tick = document.querySelector('ul[aria-label="Your playlists"] [role="checkbox"]');
+    expect(tick.getAttribute('aria-checked')).toBe('true');
+    await click(tick);
+    await until(async () => (await playlistRepo.items(list.id)).length === 0, 'A out of the playlist');
+    await click(tick);
+    await until(async () => (await playlistRepo.items(list.id)).length === 1, 'A back in');
+    await act(async () => { ctx.ui.closeSave(); });
+
+    // ---- Library → History: select B and C, save both to the playlist.
+    await key('h');
+    await until(() => host.querySelector('#library-title'), 'the Library');
+    const lib = host.querySelector('#library-panel');
+    await until(() => lib.querySelector('button[aria-label="Select videos"]'), 'the history list');
+    await click(lib.querySelector('button[aria-label="Select videos"]'));
+    expect(lib.querySelector('[role="toolbar"]').textContent).toContain('Select videos');
+    await click(lib.querySelector('[role="toolbar"] [role="checkbox"]')); // select all
+    expect(lib.querySelector('[role="toolbar"]').textContent).toContain('3 selected');
+    await click(lib.querySelector('[role="toolbar"] button[aria-label="Save to playlist"]'));
+    await until(() => document.querySelector('ul[aria-label="Your playlists"] [role="checkbox"]'), 'the dialog for 3 videos');
+    const mixed = document.querySelector('ul[aria-label="Your playlists"] [role="checkbox"]');
+    expect(mixed.getAttribute('aria-checked')).toBe('mixed'); // 1 of the 3 is in it
+    await click(mixed);
+    await until(async () => (await playlistRepo.items(list.id)).length === 3, 'B and C added');
+    await act(async () => { ctx.ui.closeSave(); });
+    expect(lib.querySelector('[role="toolbar"]')).toBe(null); // selection ended after the action
+
+    // ---- Playlists tab → open it → Shuffle off, "Play all": first plays, the rest are up next.
+    await click(host.querySelector('#library-tab-playlists'));
+    await until(() => host.querySelector('button[aria-label="Open playlist Evening mix"]'), 'the playlist card');
+    await click(host.querySelector('button[aria-label="Open playlist Evening mix"]'));
+    await until(() => host.querySelector('#playlist-title')?.textContent === 'Evening mix', 'the playlist page');
+    expect(host.querySelectorAll('#library-panel ol li').length).toBe(3);
+    await click(byText('button', 'Play all'));
+    await until(() => ctx.player.current?.id === A.id && ctx.player.status === 'playing', 'A to play from the playlist');
+    // (History lists the newest first, so C was saved before B.)
+    await until(async () => (await queueRepo.all()).map((r) => r.videoId).join() === [A.id, C.id, B.id].join(), 'C, B queued after A');
+
+    // ---- I: the player goes mini and Browse takes the space; I again: big.
+    await key('i');
+    await until(() => host.querySelector('#browse-title'), 'the Browse page');
+    expect(host.querySelector('[data-player-slot]').dataset.mode).toBe('mini');
+    await until(() => host.querySelector('section[aria-label="Up next in your queue"]')?.textContent.includes('List B'), 'Up next cards');
+    await until(() => host.querySelector('section[aria-label="Your playlists"]')?.textContent.includes('Evening mix'), 'playlist cards');
+    await key('i');
+    await until(() => ctx.ui.mainView === 'player', 'back to the player');
+    expect(host.querySelector('[data-player-slot]').dataset.mode).toBe('big');
+
+    // ---- Queue: select two rows → remove them (Undo brings them back). Esc leaves selection.
+    await act(async () => { ctx.ui.setView('queue'); });
+    await until(() => host.querySelectorAll('aside li').length === 3, 'the queue rows');
+    await click(host.querySelector('aside button[aria-label="Select videos"]'));
+    const rowsEls = [...host.querySelectorAll('aside li .row')];
+    await click(rowsEls[1]);
+    await act(async () => { rowsEls[2].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })); });
+    expect(host.querySelector('aside [role="toolbar"]').textContent).toContain('2 selected');
+    await click(host.querySelector('aside [role="toolbar"] button[aria-label="Remove from queue"]'));
+    await until(async () => (await queueRepo.all()).length === 1, 'two rows removed');
+    await click(host.querySelector('aside button[aria-label="Select videos"]'));
+    await key('Escape');
+    expect(host.querySelector('aside [role="toolbar"]')).toBe(null);
+    expect(ctx.ui.mainView).toBe('player');
+
+    await act(async () => { root.unmount(); });
+    host.remove();
+  }, 20_000);
+});
+
+describe('chapters and "Mix for you"', () => {
+  it('works together', async () => {
+    const { historyRepo } = await import('@/features/history/historyRepo');
+    const { queueRepo } = await import('@/features/queue/queueRepo');
+    const click = (el) => act(async () => { el.click(); });
+    const key = (k) => act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); });
+    const CH = { ...VIDEO, id: 'chaptersvid', title: 'Talk with chapters', durationSec: 213 };
+    const DESC = '0:00 Welcome\n0:30 Setup\n1:30 Deep dive\n3:00 Wrap up';
+
+    // /videos answers with the description (a video played from history has none stored).
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (u) => {
+      const ids = decodeURIComponent(String(u).split('ids=')[1] || '').split(',').filter(Boolean);
+      return {
+        ok: true, status: 200, statusText: 'OK', headers: { get: () => null },
+        json: async () => ({ items: ids.map((id) => ({ ...VIDEO, id, title: id === CH.id ? CH.title : `V ${id}`, description: id === CH.id ? DESC : '' })), notFound: [] }),
+      };
+    });
+
+    await db.open();
+    await Promise.all(db.tables.map((t) => t.clear()));
+    await settingsRepo.set('showSuggestions', false);
+    for (const [i, ch] of ['North', 'North', 'South', 'East', 'West'].entries()) {
+      await historyRepo.upsert({ ...VIDEO, id: `mixvideo${i}0`.padEnd(11, 'm'), title: `Mix ${i}`, channelTitle: ch });
+    }
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <UiProvider><PlayerProvider><App /><Probe /></PlayerProvider></UiProvider>
+        </QueryClientProvider>,
+      );
+    });
+    await act(async () => { await ctx.player.playNow({ ...CH }); }); // no description: fetched
+    await until(() => ctx.player.status === 'playing' && ctx.player.current?.id === CH.id, 'the chapters video to play');
+
+    // ---- the chip under the title shows the chapter at 0:42 → "Setup"; Chapters button appears.
+    await until(() => host.querySelector('.chapter-chip')?.textContent.includes('Setup'), 'the chapter chip');
+    expect(host.querySelector('button[aria-label="Chapters"]')).not.toBe(null);
+
+    // ---- O: Chapters on top of the side panel, the queue folded into a bar below.
+    await key('o');
+    await until(() => host.querySelector('#chapters-title'), 'the Chapters panel');
+    const rows = () => [...host.querySelectorAll('ol[aria-label="Chapter list"] .chapter-row')];
+    expect(rows().map((r) => r.textContent.replace(/\d+:\d+/g, '').trim())).toEqual(expect.arrayContaining([expect.stringContaining('Welcome')]));
+    expect(rows()).toHaveLength(4);
+    await until(() => rows()[1].getAttribute('aria-current') === 'true', 'Setup marked as playing');
+    expect(host.querySelector('.panel-dock-bar').textContent).toContain('Queue');
+    expect(host.querySelector('aside [role="tablist"]')).toBe(null);
+
+    // click a chapter → the player jumps there
+    const seeks = yt.state.seeks.length;
+    await click(rows()[2]);
+    expect(yt.state.seeks.slice(seeks)).toContain(90);
+
+    // Sync switch, and the queue unfolds into the lower half (then folds again)
+    const sync = host.querySelector('#chapters-title').closest('section').querySelector('[role="switch"]');
+    expect(sync.getAttribute('aria-checked')).toBe('true');
+    await click(sync);
+    await until(() => sync.getAttribute('aria-checked') === 'false', 'sync off');
+    await click(host.querySelector('.panel-dock-bar'));
+    await until(() => host.querySelector('aside [role="tablist"]'), 'the queue tabs below the chapters');
+    expect(host.querySelector('#chapters-title')).not.toBe(null);
+    await click(host.querySelector('button[aria-label="Fold the queue into a bar"]'));
+    await until(() => host.querySelector('.panel-dock-bar'), 'folded again');
+    await key('o');
+    await until(() => !host.querySelector('#chapters-title') && host.querySelector('aside [role="tablist"]'), 'chapters closed, tabs back');
+
+    // ---- Mix for you: a slim bar; a scroll down opens it; Play mix plays one and queues the rest.
+    await until(() => host.querySelector('section[aria-label="Mix for you"] .mix-bar'), 'the Mix bar');
+    // jsdom has no layout: put the bar on screen (bottom of the window) for the check.
+    host.querySelector('section[aria-label="Mix for you"]').getBoundingClientRect = () => ({ top: 700, bottom: 736, left: 0, right: 800, width: 800, height: 36 });
+    await act(async () => { window.dispatchEvent(new WheelEvent('wheel', { deltaY: 120 })); });
+    await until(() => host.querySelector('#mix-list'), 'the Mix opened by scrolling');
+    expect(host.querySelectorAll('#mix-list article').length).toBe(5);
+    expect(host.querySelector('#mix-list').textContent).toContain('Mix 0');
+    await click([...host.querySelectorAll('section[aria-label="Mix for you"] button')].find((b) => b.textContent === 'Play mix'));
+    await until(() => ctx.player.current?.id?.startsWith('mixvideo'), 'a mix video to play');
+    await until(async () => (await queueRepo.all()).length >= 5, 'the rest of the mix queued');
+
+    await act(async () => { root.unmount(); });
+    host.remove();
+    globalThis.fetch = realFetch;
+  }, 20_000);
+});
+
+describe('notes, stats and the phone gestures', () => {
+  it('works together', async () => {
+    const { watchRepo } = await import('@/features/stats/watchLog');
+    const click = (el) => act(async () => { el.click(); });
+    const key = (k, opts = {}) => act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...opts })); });
+    const type = (el, text) => act(async () => {
+      const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set;
+      set.call(el, text);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const NV = { ...VIDEO, id: 'notesvideo1', title: 'Lecture with notes', channelId: 'UCnotes', channelTitle: 'Notes channel' };
+
+    await db.open();
+    await Promise.all(db.tables.map((t) => t.clear()));
+    await resizeTo(1280, 800);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <UiProvider><PlayerProvider><App /><Probe /></PlayerProvider></UiProvider>
+        </QueryClientProvider>,
+      );
+    });
+    await act(async () => { await ctx.player.playNow({ ...NV }); });
+    await until(() => ctx.player.status === 'playing' && ctx.player.current?.id === NV.id, 'the video to play');
+
+    // ---- the watch log counted a play (time is added while it plays, every few seconds)
+    await until(async () => (await db.watch.toArray()).some((r) => r.videoId === NV.id && r.plays === 1 && r.channelId === 'UCnotes'), 'a play in the watch log');
+
+    // ---- Shift+N: Notes on top of the side panel, the queue folded below; the moment is 0:42
+    await key('N', { shiftKey: true });
+    await until(() => host.querySelector('#notes-title'), 'the Notes panel');
+    expect(ctx.player.current.id).toBe(NV.id); // Shift+N is not "next video"
+    expect(host.querySelector('.panel-dock-bar').textContent).toContain('Queue');
+    const text = host.querySelector('#note-text');
+    await act(async () => { text.focus(); });
+    await type(host.querySelector('form[aria-label="New note"] input[aria-label="Topic"]'), 'Basics');
+    await type(text, 'Remember this part');
+    await until(() => host.querySelector('.note-stamp')?.textContent.includes('0:42'), 'the moment pinned');
+    await act(async () => { text.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true })); });
+    const items = () => [...host.querySelectorAll('ol[aria-label="Notes on this video"] .note-item')];
+    await until(() => items().length === 1, 'the note saved');
+    expect(items()[0].textContent).toContain('Remember this part');
+    expect(items()[0].textContent).toContain('Basics');
+    expect(text.value).toBe('');
+    await until(() => host.querySelector('button[aria-label="Notes (1)"]'), 'the Notes button shows the count');
+    const seeks = yt.state.seeks.length;
+    await click(host.querySelector('button[aria-label="Jump to 0:42"]'));
+    expect(yt.state.seeks.slice(seeks)).toContain(42);
+
+    // edit in place
+    await click(items()[0].querySelector('button[aria-label="Edit note"]'));
+    const edit = host.querySelector('form[aria-label="Edit note"] textarea');
+    await type(edit, 'Remember this part well');
+    await act(async () => { edit.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true })); });
+    await until(() => items()[0]?.textContent.includes('this part well'), 'the note edited');
+
+    // ---- Library → Notes: every note by video, search, delete with undo
+    await click([...host.querySelectorAll('button')].find((b) => b.textContent === 'All notes'));
+    await until(() => host.querySelector('#library-tab-notes[aria-selected="true"]'), 'the Notes tab');
+    await until(() => host.querySelector('#library-panel ul[aria-label="Notes by video"]'), 'notes by video');
+    const panel = host.querySelector('#library-panel');
+    expect(panel.textContent).toContain('Lecture with notes');
+    expect(panel.textContent).toContain('this part well');
+    await type(panel.querySelector('input[aria-label="Search notes"]'), 'nothing like it');
+    await until(() => panel.textContent.includes('No notes match'), 'no match');
+    await type(panel.querySelector('input[aria-label="Search notes"]'), 'PART');
+    await until(() => panel.querySelector('ul[aria-label="Notes by video"]'), 'a match');
+    await click(panel.querySelector('button[aria-label="Delete note"]'));
+    await until(async () => (await db.notes.count()) === 0, 'the note deleted');
+    await click(await (async () => { let b; await until(() => (b = [...document.querySelectorAll('button')].find((x) => x.textContent === 'Undo' && x.closest('li')?.textContent.includes('Note deleted'))), 'Undo'); return b; })());
+    await until(async () => (await db.notes.count()) === 1, 'the note back');
+
+    // ---- G: Stats — tiles, one column per day, the table view, 30 days
+    await act(async () => {
+      await watchRepo.add({ videoId: NV.id, channelId: 'UCnotes', seconds: 1500 });
+      await watchRepo.add({ videoId: 'otherid0001', channelId: 'UCother', seconds: 300, plays: 1 });
+    });
+    await key('g');
+    await until(() => host.querySelector('#stats-title'), 'the Stats page');
+    await until(() => host.querySelectorAll('.viz-slot').length === 7, 'seven days');
+    const tiles = host.querySelector('[aria-label="Summary"]').textContent;
+    expect(tiles).toContain('30 min'); // 1500 + 300 seconds
+    expect(tiles).toContain('Videos2');
+    expect(host.querySelector('.viz-slot:last-child').getAttribute('aria-label')).toMatch(/30 min$/);
+    expect(host.querySelector('ol[aria-label="Top channels"]').textContent).toContain('Notes channel');
+    expect(host.querySelector('ol[aria-label="Most played videos"]').textContent).toContain('Lecture with notes');
+    await click([...host.querySelectorAll('[role="radio"]')].find((b) => b.textContent === 'Table'));
+    await until(() => host.querySelector('.viz-table'), 'the table view');
+    expect(host.querySelectorAll('.viz-table tbody tr')).toHaveLength(7);
+    await click([...host.querySelectorAll('[role="radio"]')].find((b) => b.textContent === 'Chart'));
+    await click([...host.querySelectorAll('[role="radio"]')].find((b) => b.textContent === '30 days'));
+    await until(() => host.querySelectorAll('.viz-slot').length === 30, 'thirty days');
+
+    // ---- phones: Queue in the bottom bar opens the side panel as a sheet; Esc closes it
+    await key('N', { shiftKey: true }); // notes closed again
+    await until(() => !host.querySelector('#notes-title'), 'notes closed');
+    await resizeTo(400, 800);
+    const sheet = host.querySelector('.side-sheet');
+    expect(sheet.hasAttribute('data-open')).toBe(false);
+    await click(host.querySelector('nav[data-bottom-nav] button[aria-label^="Queue"]'));
+    await until(() => sheet.hasAttribute('data-open'), 'the sheet open');
+    await key('Escape');
+    await until(() => !sheet.hasAttribute('data-open'), 'the sheet closed by Esc');
+    expect(ctx.ui.mainView).toBe('stats'); // Esc closed only the sheet
+    // drag the handle down to close it
+    await click(host.querySelector('nav[data-bottom-nav] button[aria-label^="Queue"]'));
+    await until(() => sheet.hasAttribute('data-open'), 'the sheet open again');
+    const grab = host.querySelector('.sheet-grab');
+    await pointer(grab, 'pointerdown', 200, 100);
+    await pointer(grab, 'pointermove', 200, 260);
+    await pointer(grab, 'pointerup', 200, 260);
+    await until(() => !sheet.hasAttribute('data-open'), 'the sheet closed by dragging');
+
+    // ---- phones: the mini player — swipe up = big player, swipe down = close, tap = big player
+    const touch = () => host.querySelector('[data-mini-touch]');
+    await until(() => touch(), 'the phone mini player touch area');
+    await pointer(touch(), 'pointerdown', 100, 600);
+    await pointer(touch(), 'pointermove', 102, 520);
+    await pointer(touch(), 'pointerup', 102, 520);
+    await until(() => ctx.ui.mainView === 'player', 'swiped up to the big player');
+    await key('g');
+    await until(() => touch(), 'mini again');
+    await pointer(touch(), 'pointerdown', 100, 600);
+    await pointer(touch(), 'pointerup', 100, 600);
+    await until(() => ctx.ui.mainView === 'player', 'tapped to the big player');
+    await key('g');
+    await until(() => touch(), 'mini once more');
+    await pointer(touch(), 'pointerdown', 100, 600);
+    await pointer(touch(), 'pointermove', 101, 700);
+    await pointer(touch(), 'pointerup', 101, 700);
+    await until(() => host.querySelector('[data-player-slot]').dataset.mode === 'parked', 'swiped down: closed');
+    expect(ctx.ui.mainView).toBe('stats');
+
+    await resizeTo(1280, 800);
+    await act(async () => { root.unmount(); });
+    host.remove();
+  }, 30_000);
 });

@@ -43,7 +43,22 @@ export default defineConfig({
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
-  build: { chunkSizeWarningLimit: 600 },
+  build: {
+    chunkSizeWarningLimit: 600,
+    rolldownOptions: {
+      output: {
+        // Libraries in their own files: they change far less often than the app, so after an
+        // update the browser / service worker re-downloads only the small app file.
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 3 },
+            { name: 'data', test: /node_modules[\\/](dexie|dexie-react-hooks|@tanstack)[\\/]/, priority: 2 },
+            { name: 'ui-libs', test: /node_modules[\\/](@dnd-kit|sonner)[\\/]/, priority: 1 },
+          ],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: { '/api': 'http://localhost:4000' },

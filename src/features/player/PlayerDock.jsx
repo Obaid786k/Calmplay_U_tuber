@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import PlayerStage from '@/features/player/PlayerStage';
-import { usePlayer } from '@/features/player/PlayerProvider';
+import { usePlayer, isPlayingStatus } from '@/features/player/PlayerProvider';
 import { useUi } from '@/features/ui/UiProvider';
 import { MINI_PLAYER as M } from '@/config/app';
 import { DragIcon, PlayIcon, PauseIcon, FocusIcon, CloseIcon } from '@/components/icons';
@@ -61,8 +61,8 @@ function motionReduced() {
 
 /** @param {{ onMiniRect?: (rect: {left:number,top:number,width:number,height:number}|null) => void }} props */
 export default function PlayerDock({ onMiniRect }) {
-  const { current, status, stageRef } = usePlayer();
-  const { mainView, miniHidden, showMini, onBeforeMainViewChange } = useUi();
+  const { current, status, stageRef, pause } = usePlayer();
+  const { mainView, miniHidden, showMini, hideMini, closePage, onBeforeMainViewChange } = useUi();
 
   const loaded = !!current && status !== 'idle' && status !== 'error';
   const mode = mainView === 'player' ? 'big' : loaded && !miniHidden ? 'mini' : 'parked';
@@ -77,15 +77,32 @@ export default function PlayerDock({ onMiniRect }) {
     return () => window.removeEventListener('resize', onResize);
   }, []);
   const size = miniSize(viewport.w);
+  const phone = viewport.w < M.phoneBreakpoint;
   const [savedPos, setSavedPos] = useState(readSavedPos);
   const [dragPos, setDragPos] = useState(null);
   // Re-clamped on every render, so a resize (or a smaller phone) can never push it off screen.
   const pos = dragPos ?? clampPos(savedPos ?? defaultPos(size, viewport.w, viewport.h), size, viewport.w, viewport.h);
 
   // ---------- drag by the bar (mouse + touch) ----------
+  // Desktop: the bar moves the mini player anywhere. Phones, like YouTube: tap it (or the video)
+  // for the big player, swipe up for the big player, swipe down to close it; a sideways drag
+  // still moves it.
   const drag = useRef(null);
   const livePos = useRef(null);
   const [dragging, setDragging] = useState(false);
+  const [swipe, setSwipe] = useState(0);
+
+  /** Swiped down: slide away, then pause and hide (it comes back when something plays). */
+  const dismiss = (from = 0) => {
+    const el = wrapRef.current;
+    const done = () => { pause(); hideMini(); };
+    if (!el || typeof el.animate !== 'function' || motionReduced()) { done(); return; }
+    const a = el.animate(
+      [{ transform: `translateY(${from}px)`, opacity: Math.max(0.2, 1 - from / 240) }, { transform: `translateY(${from + 140}px)`, opacity: 0 }],
+      { duration: 180, easing: 'ease-in', fill: 'forwards' },
+    );
+    a.onfinish = () => { done(); requestAnimationFrame(() => a.cancel()); };
+  };
 
   const setIframeHitTest = (on) => {
     const iframe = stageRef.current?.querySelector('iframe');
@@ -97,14 +114,25 @@ export default function PlayerDock({ onMiniRect }) {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    drag.current = { id: e.pointerId, dx: e.clientX - pos.x, dy: e.clientY - pos.y };
+    drag.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, t: performance.now(), dx: e.clientX - pos.x, dy: e.clientY - pos.y, axis: phone ? null : 'free' };
     livePos.current = pos;
-    setIframeHitTest(false);                          // the iframe would swallow pointer moves
-    setDragging(true);
+    if (!phone) {
+      setIframeHitTest(false);                        // the iframe would swallow pointer moves
+      setDragging(true);
+    }
   };
   const onPointerMove = (e) => {
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
+    const my = e.clientY - d.sy;
+    if (!d.axis) {
+      // Phones: the first 8px decide — mostly up / down is a swipe, sideways moves it.
+      if (Math.hypot(e.clientX - d.sx, my) < 8) return;
+      d.axis = Math.abs(my) > Math.abs(e.clientX - d.sx) ? 'y' : 'free';
+      setIframeHitTest(false);
+      setDragging(true);
+    }
+    if (d.axis === 'y') { setSwipe(my); return; }
     const next = clampPos({ x: e.clientX - d.dx, y: e.clientY - d.dy }, size, window.innerWidth, window.innerHeight);
     livePos.current = next;
     setDragPos(next);
@@ -113,8 +141,21 @@ export default function PlayerDock({ onMiniRect }) {
     const d = drag.current;
     if (!d || (e && d.id !== e.pointerId)) return;
     drag.current = null;
+    if (!d.axis) {                                    // a tap (phones): the big player
+      if (e?.type === 'pointerup') closePage();
+      return;
+    }
     setIframeHitTest(true);
     setDragging(false);
+    if (d.axis === 'y') {
+      const my = e ? e.clientY - d.sy : 0;
+      const speed = my / Math.max(1, performance.now() - d.t);
+      setSwipe(0);
+      if (e?.type !== 'pointerup') return;
+      if (my < -M.swipePx || speed < -M.swipeSpeed) closePage();
+      else if (my > M.swipePx || speed > M.swipeSpeed) dismiss(Math.max(0, my));
+      return;
+    }
     if (livePos.current) {
       setSavedPos(livePos.current);
       savePos(livePos.current);
@@ -176,7 +217,7 @@ export default function PlayerDock({ onMiniRect }) {
     }
   }, [mode, stageRef]);
 
-  // The big player eases to a new size (focus mode, panel hidden, window resized). The width
+  // The big player eases to a new size (cinema mode, panel hidden, window resized). The width
   // transition is switched on only once the big player has settled, so coming back from mini
   // mode is left to the FLIP animation instead of also animating from 360px.
   const [sizeAnim, setSizeAnim] = useState(mode === 'big');
@@ -187,6 +228,8 @@ export default function PlayerDock({ onMiniRect }) {
   }, [mode]);
 
   const floating = mode !== 'big';
+  const pointer = { onPointerDown, onPointerMove, onPointerUp: endDrag, onPointerCancel: endDrag };
+  const swipeStyle = swipe ? { transform: `translateY(${swipe}px)`, opacity: swipe > 0 ? Math.max(0.35, 1 - swipe / 240) : 1 } : null;
   return (
     <div
       ref={wrapRef}
@@ -197,21 +240,27 @@ export default function PlayerDock({ onMiniRect }) {
       aria-hidden={mode === 'parked' || undefined}
       inert={mode === 'parked' || undefined}
       className={floating ? `${MINI_CLASS}${mode === 'parked' ? ' invisible pointer-events-none' : ''}` : BIG_CLASS}
-      style={floating ? { left: pos.x, top: pos.y, width: size.w } : undefined}
+      style={floating ? { left: pos.x, top: pos.y, width: size.w, ...swipeStyle } : undefined}
+      data-swiping={swipe ? 'true' : undefined}
     >
-      {mode === 'mini' ? (
-        <MiniBar dragging={dragging} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={endDrag} />
-      ) : null}
+      {mode === 'mini' ? <MiniBar dragging={dragging} phone={phone} {...pointer} /> : null}
       <PlayerStage mini={floating} animateSize={mode === 'big' && sizeAnim} />
+      {/* Phones: the small video is one big touch target (tap / swipe), like YouTube's mini player. */}
+      {mode === 'mini' && phone ? (
+        <div data-mini-touch aria-hidden="true" className="absolute inset-x-0 bottom-0 touch-none" style={{ top: M.barHeight + 1 }} {...pointer} />
+      ) : null}
     </div>
   );
 }
 
-/** 36px bar above the video: drag handle, title, play/pause, expand, close. Never over the video. */
-function MiniBar({ dragging, ...pointer }) {
+/**
+ * 36px bar above the video: drag handle, title, play/pause, expand, close. Never over the video.
+ * Phones: tap = big player, swipe up = big player, swipe down = close.
+ */
+function MiniBar({ dragging, phone, ...pointer }) {
   const { current, status, togglePlay, pause } = usePlayer();
   const { closePage, hideMini } = useUi();
-  const playing = status === 'playing';
+  const playing = isPlayingStatus(status);
   const title = current?.unresolved ? 'YouTube video' : current?.title ?? '';
 
   const close = useCallback(() => { pause(); hideMini(); }, [pause, hideMini]);
@@ -223,7 +272,7 @@ function MiniBar({ dragging, ...pointer }) {
       className={`flex h-9 shrink-0 touch-none select-none items-center gap-1 border-b border-line pl-2 pr-1 ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
     >
       <span className="flex shrink-0 text-ink-muted"><DragIcon size={14} /></span>
-      <span className="min-w-0 flex-1 truncate text-xs font-semibold text-ink" title={title}>{title}</span>
+      <span className="min-w-0 flex-1 truncate text-xs font-semibold text-ink" title={phone ? `${title} — tap for the big player, swipe down to close` : title}>{title}</span>
       <button type="button" className="ib ib-ghost ib-sm" onClick={togglePlay} aria-label={playing ? 'Pause' : 'Play'} title={`${playing ? 'Pause' : 'Play'}  K`}>
         {playing ? <PauseIcon size={15} /> : <PlayIcon size={15} />}
       </button>

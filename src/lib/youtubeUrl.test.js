@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseYouTubeInput, extractVideos, parseTime, watchUrl } from '@/lib/youtubeUrl';
+import { parseYouTubeInput, parsePlaylistId, looksLikeLink, extractVideos, parseTime, watchUrl } from '@/lib/youtubeUrl';
 
 const ID = 'M7lc1UVf-VE';
 
@@ -48,6 +48,7 @@ describe('extractVideos', () => {
     const r = extractVideos(`https://youtu.be/${ID}, ${ID}\nhttps://www.youtube.com/playlist?list=PL1 nope bHQqvYy5KYo`);
     expect(r.items.map((i) => i.videoId)).toEqual([ID, 'bHQqvYy5KYo']);
     expect(r.playlists).toBe(1);
+    expect(r.playlistIds).toEqual(['PL1']);
     expect(r.invalid).toBe(1);
     expect(r.truncated).toBe(false);
   });
@@ -60,11 +61,29 @@ describe('extractVideos', () => {
   });
 
   it('handles empty input', () => {
-    expect(extractVideos('')).toEqual({ items: [], invalid: 0, playlists: 0, truncated: false });
+    expect(extractVideos('')).toEqual({ items: [], invalid: 0, playlists: 0, playlistIds: [], truncated: false });
   });
 });
 
 it('builds clean watch urls', () => {
   expect(watchUrl(ID)).toBe(`https://www.youtube.com/watch?v=${ID}`);
   expect(watchUrl(ID, 61.4)).toBe(`https://www.youtube.com/watch?v=${ID}&t=61s`);
+});
+
+describe('playlist links', () => {
+  it('reads the list id of a playlist link only', () => {
+    expect(parsePlaylistId('https://www.youtube.com/playlist?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf')).toBe('PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf');
+    expect(parsePlaylistId('music.youtube.com/playlist?list=OLAK5uy_abc-123')).toBe('OLAK5uy_abc-123');
+    // a watch link with &list= plays that video: it is not a playlist link
+    expect(parsePlaylistId(`https://www.youtube.com/watch?v=${ID}&list=PL123`)).toBe(null);
+    expect(parsePlaylistId('https://evil.com/playlist?list=PL123')).toBe(null);
+    expect(parsePlaylistId('https://www.youtube.com/playlist?list=bad$id')).toBe(null);
+  });
+
+  it('counts as a link (the search box hands it over) and repeats are dropped', () => {
+    expect(looksLikeLink('https://www.youtube.com/playlist?list=PL123')).toBe(true);
+    const r = extractVideos('youtube.com/playlist?list=PLa youtube.com/playlist?list=PLa youtube.com/playlist?list=PLb');
+    expect(r.playlistIds).toEqual(['PLa', 'PLb']);
+    expect(r.items).toEqual([]);
+  });
 });

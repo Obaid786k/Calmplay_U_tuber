@@ -1,5 +1,8 @@
 import { db } from '@/lib/db';
 
+/** Details we only have as a placeholder (pasted offline, or expired) are refreshed on the next upkeep run. */
+const hasRealDetails = (video) => !video.unresolved && video.title && video.title !== 'YouTube video';
+
 export const historyRepo = {
   all: () => db.history.orderBy('playedAt').reverse().toArray(),
 
@@ -18,6 +21,8 @@ export const historyRepo = {
         embeddable: video.embeddable !== false,
         playedAt: Date.now(),
         playCount: (prev?.playCount ?? 0) + 1,
+        detailsAt: hasRealDetails(video) ? Date.now() : 0, // see lib/freshness.js
+        detailsExpired: false,
       });
     });
   },
@@ -29,6 +34,7 @@ export const historyRepo = {
     await db.history.update(video.id, {
       title: video.title, channelTitle: video.channelTitle ?? prev.channelTitle,
       thumbnailUrl: video.thumbnailUrl ?? prev.thumbnailUrl, durationSec: video.durationSec ?? prev.durationSec,
+      ...(hasRealDetails(video) ? { detailsAt: Date.now(), detailsExpired: false } : {}),
     });
   },
 
@@ -36,6 +42,15 @@ export const historyRepo = {
     const row = await db.history.get(videoId);
     if (row) await db.history.delete(videoId);
     return row ? [row] : [];
+  },
+
+  /** Remove several videos (multi-select). @returns the removed rows, for Undo */
+  async removeMany(videoIds) {
+    return db.transaction('rw', db.history, async () => {
+      const rows = (await db.history.bulkGet(videoIds)).filter(Boolean);
+      await db.history.bulkDelete(rows.map((r) => r.videoId));
+      return rows;
+    });
   },
 
   async clear() {

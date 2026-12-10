@@ -3,13 +3,15 @@ import { Toaster } from 'sonner';
 import TopBar from '@/components/layout/TopBar';
 import Rail, { BottomNav } from '@/components/layout/Rail';
 import RightPanel from '@/components/layout/RightPanel';
+import SideSheet from '@/components/layout/SideSheet';
 import PlayerDock from '@/features/player/PlayerDock';
 import NowPlaying from '@/features/player/NowPlaying';
 import Suggestions from '@/features/player/Suggestions';
+import { CinemaBackdrop, CinemaTopBar, CinemaControls } from '@/features/player/Cinema';
 import OfflineBanner from '@/features/pwa/OfflineBanner';
 import UpdatePrompt from '@/features/pwa/UpdatePrompt';
 import ShortcutsDialog from '@/features/ui/ShortcutsDialog';
-import { ThemeSync, RetentionPruner, ShareHandler } from '@/features/ui/AppEffects';
+import { ThemeSync, DataUpkeep, ShareHandler, LinkCatcher, WatchLogger } from '@/features/ui/AppEffects';
 import { useShortcuts } from '@/features/ui/useShortcuts';
 import { useUi } from '@/features/ui/UiProvider';
 import { usePlayer } from '@/features/player/PlayerProvider';
@@ -18,8 +20,11 @@ import { RowSkeletons } from '@/components/ui/EmptyState';
 import TooltipLayer from '@/components/ui/TooltipLayer';
 import { cn } from '@/lib/cn';
 
-const HistoryPage = lazy(() => import('@/features/history/HistoryPage'));
+const LibraryPage = lazy(() => import('@/features/library/LibraryPage'));
+const BrowsePage = lazy(() => import('@/features/browse/BrowsePage'));
+const SaveToPlaylistDialog = lazy(() => import('@/features/playlists/SaveToPlaylistDialog'));
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'));
+const StatsPage = lazy(() => import('@/features/stats/StatsPage'));
 
 const TOAST_WIDTH = 300;
 const TOAST_GAP = 12;
@@ -44,7 +49,7 @@ function toastOffsets(mini, rightOffset) {
 }
 
 export default function App() {
-  const { focusMode, rightOpen, mainView } = useUi();
+  const { focusMode, rightOpen, mainView, saveVideos } = useUi();
   const { togglePlay } = usePlayer();
   useShortcuts();
   useFocusChrome(focusMode, togglePlay);
@@ -56,9 +61,11 @@ export default function App() {
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden">
+      {/* Cinema mode (T): a dark theatre around the video — see features/player/Cinema.jsx. */}
+      {focusMode ? <CinemaBackdrop /> : null}
       <OfflineBanner />
-      <TopBar />
-      <div className="flex min-h-0 flex-1">
+      {focusMode ? <CinemaTopBar /> : <TopBar />}
+      <div className={cn('flex min-h-0 flex-1', focusMode && 'relative z-1')}>
         {!focusMode ? <Rail /> : null}
         <div className="scroll-y flex min-w-0 flex-1 flex-col lg:flex-row lg:overflow-hidden">
           {/*
@@ -73,22 +80,25 @@ export default function App() {
               (position: fixed). Only <NowPlaying /> and the pages are swapped.
             */}
             <PlayerDock onMiniRect={setMiniRect} />
-            {/* Focus mode: just the video — the info and suggestions step aside (player only hidden: never). */}
+            {focusMode && !pageOpen ? <CinemaControls /> : null}
+            {/* Cinema mode: just the video — the info and suggestions step aside (player only hidden: never). */}
             <div className={pageOpen || focusMode ? 'hidden' : 'contents'}>
               <NowPlaying />
               <Suggestions />
             </div>
             {pageOpen ? (
               <Suspense fallback={<RowSkeletons count={8} />}>
-                {mainView === 'history' ? <HistoryPage /> : null}
+                {mainView === 'library' ? <LibraryPage /> : null}
+                {mainView === 'browse' ? <BrowsePage /> : null}
                 {mainView === 'settings' ? <SettingsPage /> : null}
+                {mainView === 'stats' ? <StatsPage /> : null}
               </Suspense>
             ) : null}
           </main>
           {!focusMode ? (
-            <div className={cn('flex shrink-0 lg:min-h-0 lg:shrink', panelHiddenOnDesktop && 'lg:hidden')}>
+            <SideSheet hiddenOnDesktop={panelHiddenOnDesktop}>
               <RightPanel />
-            </div>
+            </SideSheet>
           ) : null}
         </div>
       </div>
@@ -104,10 +114,13 @@ export default function App() {
       />
       <TooltipLayer />
       <ShortcutsDialog />
+      {saveVideos ? <Suspense fallback={null}><SaveToPlaylistDialog /></Suspense> : null}
       <UpdatePrompt />
       <ThemeSync />
-      <RetentionPruner />
+      <DataUpkeep />
       <ShareHandler />
+      <LinkCatcher />
+      <WatchLogger />
     </div>
   );
 }

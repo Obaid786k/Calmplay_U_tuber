@@ -5,6 +5,10 @@ import { queueRepo, rowToVideo } from '@/features/queue/queueRepo';
 import { historyRepo, historyRowToVideo } from '@/features/history/historyRepo';
 import { settingsRepo, useSettings } from '@/features/settings/settingsRepo';
 import { describePlayerError } from '@/features/player/playerErrors';
+import { resumeStore } from '@/features/player/resumeStore';
+import { usePlayerControls, showCaptions, hideCaptions } from '@/features/player/usePlayerControls';
+import { useMediaSession } from '@/features/player/useMediaSession';
+import { makeSleep, sleepDue, sleepSetText } from '@/features/player/sleepTimer';
 import { notify } from '@/lib/notify';
 import { looksLikeLink, watchUrl } from '@/lib/youtubeUrl';
 import { SHARED_TEXT } from '@/features/ui/shareTarget';
@@ -16,15 +20,20 @@ const BACK_STACK_MAX = 50;
 // A video we asked to play that still hasn't started after this long is treated like a hiccup
 // (one retry, then move on). Only checked while the tab is visible — see armStallCheck.
 const STALL_MS = 12_000;
-// Playback speeds offered by Shift + arrow keys (YouTube's own steps).
-const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+
+/**
+ * Statuses in which the video is on its way or playing: the Play button shows "Pause" and
+ * Space / K pause it. (Pausing while it's still loading must work too.)
+ */
+export const isPlayingStatus = (status) => status === 'playing' || status === 'buffering' || status === 'loading';
 
 /** Queue rows the embedded player can never play. */
 const isBlocked = (row) => row.embeddable === false || row.liveStatus === 'upcoming';
 
 /**
  * Owns the one YouTube player for the whole app and everything about playback:
- * what is current, auto-advance, loop / repeat, history logging and resume.
+ * what is current, auto-advance, loop / repeat, history logging, resume and the sleep timer.
+ * The small remote-control actions (volume, seek, speed…) live in usePlayerControls.
  */
 export function PlayerProvider({ children }) {
   const { settings, loaded } = useSettings();
@@ -32,7 +41,7 @@ export function PlayerProvider({ children }) {
   settingsRef.current = settings;
 
   const [current, setCurrent] = useState(null);       // VideoSummary + startSeconds
-  const [status, setStatus] = useState('idle');       // idle | loading | playing | paused | buffering | ended | cued | error
+  const [status, setStatusState] = useState('idle');  // idle | loading | playing | paused | buffering | ended | cued | error
   const [error, setError] = useState(null);           // { code, ...describePlayerError }
   const [note, setNote] = useState(null);             // calm inline note under the player
   const [pendingAdvance, setPendingAdvance] = useState(false);
@@ -47,6 +56,14 @@ export function PlayerProvider({ children }) {
   const inViewRef = useRef(true);
   const currentRef = useRef(null);
   currentRef.current = current;
+  // Status is mirrored into a ref right away, so Space / media keys read the real state even
+  // before React re-renders.
+  const statusRef = useRef('idle');
+  const setStatus = useCallback((next) => {
+    const value = typeof next === 'function' ? next(statusRef.current) : next;
+    statusRef.current = value;
+    setStatusState(value);
+  }, []);
   const errorRef = useRef(null);
   errorRef.current = error;
   // Errors are mirrored into errorRef immediately (not only on the next render): the advance
@@ -57,10 +74,12 @@ export function PlayerProvider({ children }) {
   const wantPlayingRef = useRef(false);  // true after loadVideoById (play); false on cue, ended, pause, error
   const startedRef = useRef(false);      // the wanted video reached "playing" at least once
   const nudgedTokenRef = useRef(null);   // the request we already nudged with playVideo() (once each)
+  const pausedEarlyRef = useRef(false);  // paused by the user while it was still loading
   // Player hiccups (e.g. error 5): one quiet retry per video before giving up / moving on.
   const retryRef = useRef({ videoId: null, count: 0 });
   const lastLoggedIdRef = useRef(null);  // a retry of the same video must not count as a new play
   const speedRef = useRef(1);            // chosen playback speed, kept for the next videos too
+  const mutedForAutoplayRef = useRef(false);
 
   // The queue row the current video came from, and its place in the queue. "Next" carries on
   // from that place (the row after it), wrapping to the top. With Loop on the row stays in the
@@ -74,6 +93,13 @@ export function PlayerProvider({ children }) {
   const historyCursorRef = useRef(null); // playedAt of the history row "Previous" last went to
   const visitedBackRef = useRef(new Set()); // videos this run of "Previous" presses already passed
 
+  // Sleep timer: { endsAt, minutes } | { atEnd: true } | null
+  const [sleep, setSleepState] = useState(null);
+  const sleepRef = useRef(null);
+  const setSleep = useCallback((s) => { sleepRef.current = s; setSleepState(s); }, []);
+
+  const controls = usePlayerControls({ ytRef, readyRef, currentRef, stageRef, speedRef, mutedForAutoplayRef });
+
   // ---------- low-level: talk to the iframe ----------
   const applyRequest = useCallback(() => {
     const req = requestRef.current;
@@ -81,6 +107,7 @@ export function PlayerProvider({ children }) {
     if (!req || !yt || !readyRef.current) return;
     const args = { videoId: req.video.id, startSeconds: req.video.startSeconds || 0 };
     startedRef.current = false;
+    pausedEarlyRef.current = false;
     if (req.mode === 'cue') {
       wantPlayingRef.current = false;
       yt.cueVideoById(args);
@@ -154,7 +181,7 @@ export function PlayerProvider({ children }) {
       setStatus('error');
       setErr({ code: 'YT_API_LOAD_FAILED', ...describePlayerError('YT_API_LOAD_FAILED') });
     }
-  }, [applyRequest, setErr]);
+  }, [applyRequest, setErr, setStatus]);
 
   // ---------- start a video ----------
   const start = useCallback((video, { mode = 'play', auto = false, back = false, queueRow = null, retry = false, quiet = false } = {}) => {
@@ -163,6 +190,7 @@ export function PlayerProvider({ children }) {
     if (retryRef.current.videoId !== video.id) retryRef.current = { videoId: video.id, count: 0 };
     queueRowRef.current = queueRow;
     setQueueRowState(queueRow);
+    queueRepo.setPlaying(queueRow?.id);
     // Remember what was on screen so "Previous" can walk back through this session.
     const prev = currentRef.current;
     if (!back) {
@@ -194,7 +222,7 @@ export function PlayerProvider({ children }) {
     setStatus(mode === 'cue' ? 'cued' : 'loading');
     if (ytRef.current && readyRef.current) applyRequest();
     else ensurePlayer();
-  }, [applyRequest, ensurePlayer, setErr]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [applyRequest, ensurePlayer, setErr, setStatus]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * Play a video directly (Recent, History, search, Popular, a pasted link). It goes on TOP of
@@ -202,7 +230,7 @@ export function PlayerProvider({ children }) {
    * queue carries on from there when it ends. Already queued → it's moved to the top, not doubled.
    */
   const playNow = useCallback(async (video) => {
-    if (currentRef.current?.id === video.id && status !== 'error') {
+    if (currentRef.current?.id === video.id && statusRef.current !== 'error') {
       wantPlayingRef.current = true;
       try { ytRef.current?.playVideo?.(); } catch { /* not ready */ }
       return;
@@ -212,7 +240,7 @@ export function PlayerProvider({ children }) {
     if (cur && !settingsRef.current.loopQueue) await queueRepo.remove(cur.id);
     const row = await queueRepo.putOnTop(video);
     start(video, { mode: 'play', queueRow: row });
-  }, [start, status]);
+  }, [start]);
 
   /** Take the next playable queue item. `auto` = scripted (end of video / skip). */
   const playNext = useCallback(async ({ auto = false } = {}) => {
@@ -234,14 +262,17 @@ export function PlayerProvider({ children }) {
       setStatus((st) => (st === 'playing' ? st : 'ended'));
     };
 
+    // Where the playing row is NOW. Read from the database, not from when it started: the
+    // queue may have been shuffled or dragged since, and "Next" must follow the order on screen.
+    const cur = queueRowRef.current;
+    const curRow = cur ? await queueRepo.get(cur.id) : null;
+    const from = curRow ? curRow.position : cur ? cur.position : null; // row removed meanwhile → its old spot
+
     if (s.loopQueue) {
       // ---- Loop queue: rows STAY in the queue. Move on from the playing row's position and wrap
       // round to the top. A video that didn't come from the queue (search, history, a pasted link)
       // joins the loop at the end — unless it failed for good, or the loop would retry it forever.
-      const cur = queueRowRef.current;
-      const curRow = cur ? await queueRepo.get(cur.id) : null;
       if (!curRow && finished && !errorRef.current?.skip) await queueRepo.pushToEnd(finished);
-      const from = curRow ? curRow.position : cur ? cur.position : null; // row removed meanwhile → its old spot
 
       // Skip rows that can't play here (they stay queued). `seen` stops after one full lap, so a
       // loop made only of blocked videos can't spin forever.
@@ -262,9 +293,8 @@ export function PlayerProvider({ children }) {
     // (the row after it), not from the top — playing the 3rd row continues with the 4th. Rows
     // above it still play afterwards (nextAfter wraps), nothing is lost. The new video stays in
     // the queue, marked "Playing", until it has played too.
-    const cur = queueRowRef.current;
-    if (cur) await queueRepo.remove(cur.id);
-    let row = await queueRepo.nextAfter(cur ? cur.position : null);
+    if (curRow) await queueRepo.remove(curRow.id);
+    let row = await queueRepo.nextAfter(from);
     while (row && isBlocked(row)) {
       notifySkipped(row);
       await queueRepo.remove(row.id); // dropped, so this can't spin
@@ -272,7 +302,7 @@ export function PlayerProvider({ children }) {
     }
     if (!row) { nothingLeft(false); return; }
     start(rowToVideo(row), { mode: 'play', auto, queueRow: { id: row.id, position: row.position } });
-  }, [start]);
+  }, [start, setStatus]);
 
   /** Play a row of the queue where it is (marked "Playing"); the row after it plays next. */
   const playFromQueue = useCallback(async (rowId) => {
@@ -346,6 +376,82 @@ export function PlayerProvider({ children }) {
     playNextRef.current({ auto: true });
   }, []);
 
+  // ---------- play / pause ----------
+  const play = useCallback(() => {
+    const yt = ytRef.current;
+    if (!yt) return;
+    wantPlayingRef.current = true;
+    pausedEarlyRef.current = false;
+    try { yt.playVideo(); } catch { /* not ready */ }
+  }, []);
+
+  const pause = useCallback(() => {
+    wantPlayingRef.current = false;
+    // Still loading: YouTube may ignore this pause and start anyway — handleState pauses it
+    // again the moment it starts (once). Show "paused" right away.
+    if (!startedRef.current && requestRef.current?.mode === 'play') {
+      pausedEarlyRef.current = true;
+      if (statusRef.current === 'loading') setStatus('paused');
+    }
+    try { ytRef.current?.pauseVideo?.(); } catch { /* not ready */ }
+  }, [setStatus]);
+
+  /** Space / K / the Play button. Pauses while playing, buffering or still loading. */
+  const togglePlay = useCallback(() => {
+    if (!ytRef.current) return;
+    if (isPlayingStatus(statusRef.current)) pause();
+    else play();
+  }, [play, pause]);
+
+  // ---------- sleep timer ----------
+  /** @param {number | 'end' | null} choice minutes, 'end' (end of this video) or null (off) */
+  const setSleepTimer = useCallback((choice) => {
+    const next = makeSleep(choice);
+    setSleep(next);
+    notify.info(sleepSetText(next), { id: 'sleep' });
+  }, [setSleep]);
+
+  const sleepNow = useCallback((text) => {
+    setSleep(null);
+    pause();
+    setNote({ kind: 'sleep', text });
+  }, [setSleep, pause]);
+
+  useEffect(() => {
+    if (!sleep?.endsAt) return undefined;
+    // A hidden tab may run this late (browsers throttle timers): the "playing" event and the
+    // return to the tab check again, and "ended" won't start another video once it's due.
+    const check = () => { if (sleepDue(sleepRef.current)) sleepNow('Sleep timer: paused. Press play to carry on.'); };
+    const id = setTimeout(check, Math.max(0, sleep.endsAt - Date.now()) + 50);
+    document.addEventListener('visibilitychange', check);
+    return () => { clearTimeout(id); document.removeEventListener('visibilitychange', check); };
+  }, [sleep, sleepNow]);
+
+  // ---------- captions (C, or the CC button) ----------
+  // A setting, so the choice carries on to the next videos and the next visit. The key, the
+  // button and Settings only flip the setting; the effect below applies it to the video on now.
+  const toggleCaptions = useCallback(() => {
+    const on = !settingsRef.current.captions;
+    settingsRef.current = { ...settingsRef.current, captions: on }; // pressed twice quickly: still flips
+    settingsRepo.set('captions', on);
+  }, []);
+  const appliedCaptionsRef = useRef(null);
+  useEffect(() => {
+    if (!loaded) return;
+    const before = appliedCaptionsRef.current;
+    appliedCaptionsRef.current = settings.captions;
+    if (before === null || before === settings.captions) return; // at start: applied when a video plays
+    const yt = ytRef.current;
+    const live = yt && readyRef.current && currentRef.current;
+    if (!settings.captions) {
+      if (live) hideCaptions(yt);
+      notify.info('Captions off', { id: 'captions' });
+      return;
+    }
+    if (!live) { notify.info('Captions on', { id: 'captions' }); return; }
+    showCaptions(yt, () => settingsRef.current.captions).then((has) => notify.info('Captions on', { id: 'captions', detail: has ? undefined : "This video doesn't have any" }));
+  }, [loaded, settings.captions]);
+
   // ---------- events from the iframe (refs keep the latest closures) ----------
   // Everything from "ended" to loadVideoById() runs straight from the player's postMessage event:
   // no setTimeout / requestAnimationFrame / requestIdleCallback on the way (rAF never runs in a
@@ -375,8 +481,16 @@ export function PlayerProvider({ children }) {
     const req = requestRef.current;
 
     // Background safety net.
-    if (code === 1) startedRef.current = true;
-    else if (code === 0) wantPlayingRef.current = false;
+    if (code === 1) {
+      const firstStart = !startedRef.current;
+      startedRef.current = true;
+      // Paused by the user while it was still loading, but YouTube started it anyway.
+      if (firstStart && pausedEarlyRef.current && !wantPlayingRef.current) {
+        pausedEarlyRef.current = false;
+        try { ytRef.current?.pauseVideo?.(); } catch { /* not ready */ }
+      }
+      if (sleepDue(sleepRef.current)) sleepNow('Sleep timer: paused. Press play to carry on.');
+    } else if (code === 0) wantPlayingRef.current = false;
     else if (code === 2) {
       // A pause after the video has played is the user's choice. A pause before it ever
       // started was the browser holding it back — treat it like unstarted / cued.
@@ -385,7 +499,7 @@ export function PlayerProvider({ children }) {
     } else if (code === -1 || code === 5) nudgePlay();
 
     if (st === 'playing') {
-      setNote((n) => (n?.kind === 'info' || n?.kind === 'resume' ? null : n));
+      setNote((n) => (n?.kind === 'info' || n?.kind === 'resume' || n?.kind === 'sleep' ? null : n));
       if (req && loggedTokenRef.current !== req.token) {
         loggedTokenRef.current = req.token;
         const yt = ytRef.current;
@@ -397,13 +511,25 @@ export function PlayerProvider({ children }) {
         }
         // YouTube resets the speed for every new video: keep the one the user chose.
         if (speedRef.current !== 1) { try { yt?.setPlaybackRate?.(speedRef.current); } catch { /* not ready */ } }
+        // Captions follow the setting on every video (C / the CC button / Settings). YouTube
+        // sometimes switches them on by itself; then the CC button would say "off" while they
+        // show, so off means off.
+        if (settingsRef.current.captions) showCaptions(yt, () => settingsRef.current.captions);
+        else hideCaptions(yt);
         const alreadyLogged = req.retry && lastLoggedIdRef.current === video.id;
         if (settingsRef.current.historyEnabled && !alreadyLogged && !req.quiet) historyRepo.upsert(video);
         lastLoggedIdRef.current = video.id;
       }
     }
     if (st === 'ended') {
-      settingsRepo.set('resume', null);
+      resumeStore.set(null);
+      // Sleep timer: "end of this video", or the time ran out → don't start the next one.
+      const sl = sleepRef.current;
+      if (sl && (sl.atEnd || sleepDue(sl))) {
+        setSleep(null);
+        setNote({ kind: 'sleep', text: 'Sleep timer: stopped after this video.' });
+        return;
+      }
       if (settingsRef.current.autoplayNext) advanceIfAllowed();
       // Say why nothing follows, instead of just stopping.
       else setNote({ kind: 'info', text: 'Autoplay next is off. Press Next (N), or turn it on in Settings → Playback (or press A).' });
@@ -444,6 +570,8 @@ export function PlayerProvider({ children }) {
   playNextRef.current = playNext;
 
   // ---------- visibility gate for a pending auto-advance ----------
+  const pendingRef = useRef(false);
+  pendingRef.current = pendingAdvance;
   useEffect(() => {
     const el = stageRef.current;
     let io;
@@ -460,8 +588,6 @@ export function PlayerProvider({ children }) {
     document.addEventListener('visibilitychange', onVis);
     return () => { io?.disconnect(); document.removeEventListener('visibilitychange', onVis); };
   }, [advanceIfAllowed]);
-  const pendingRef = useRef(false);
-  pendingRef.current = pendingAdvance;
 
   // Background play switched on while the queue was waiting: continue now.
   useEffect(() => {
@@ -485,14 +611,15 @@ export function PlayerProvider({ children }) {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, []);
 
-  // ---------- resume: save position while playing, cue it on next visit ----------
+  // ---------- resume: save position while playing, continue on the next visit ----------
+  // Saved to localStorage (resumeStore), not the settings table — see resumeStore.js.
   useEffect(() => {
     if (status !== 'playing') return undefined;
     const id = setInterval(() => {
       const yt = ytRef.current;
       const c = currentRef.current;
       const pos = Math.floor(yt?.getCurrentTime?.() || 0);
-      if (c && pos > RESUME_MIN_SECONDS && c.liveStatus !== 'live') settingsRepo.set('resume', { video: c, positionSec: pos });
+      if (c && pos > RESUME_MIN_SECONDS && c.liveStatus !== 'live') resumeStore.set({ video: c, positionSec: pos });
     }, RESUME_SAVE_EVERY_MS);
     return () => clearInterval(id);
   }, [status]);
@@ -501,28 +628,26 @@ export function PlayerProvider({ children }) {
   useEffect(() => {
     if (!loaded || restoredRef.current) return;
     restoredRef.current = true;
-    // Opened via "Share → Calmplay" with a video link: that video wins over resume.
-    const openedWithLink = looksLikeLink(SHARED_TEXT);
-    const r = settings.resume;
-    if (openedWithLink || !r?.video) return;
-    const video = { ...r.video, startSeconds: r.positionSec };
-    if (settings.resumeOnStart === false) {
-      start(video, { mode: 'cue' });
-      setNote({ kind: 'resume', text: 'Resume where you left off. Press play to continue.' });
-      return;
-    }
-    // Carry on playing, shown in the queue as "Playing" like anything else that plays (in its row
-    // if it's queued, otherwise on top). Not counted as a new play. If the browser blocks sound on
-    // a fresh page load, handleAutoplayBlocked plays it muted until the first click / key press.
     (async () => {
+      const r = await resumeStore.load();
+      // Opened via "Share → Calmplay" with a video link: that video wins over resume.
+      if (looksLikeLink(SHARED_TEXT) || !r?.video || currentRef.current) return;
+      const video = { ...r.video, startSeconds: r.positionSec };
+      if (settingsRef.current.resumeOnStart === false) {
+        start(video, { mode: 'cue' });
+        setNote({ kind: 'resume', text: 'Resume where you left off. Press play to continue.' });
+        return;
+      }
+      // Carry on playing, shown in the queue as "Playing" like anything else that plays (in its row
+      // if it's queued, otherwise on top). Not counted as a new play. If the browser blocks sound on
+      // a fresh page load, handleAutoplayBlocked plays it muted until the first click / key press.
       const row = await queueRepo.findByVideoId(video.id);
       const queueRow = row ? { id: row.id, position: row.position } : await queueRepo.putOnTop(video);
       start(video, { mode: 'play', queueRow, quiet: true });
     })();
-  }, [loaded, settings.resume, settings.resumeOnStart, start]);
+  }, [loaded, start]);
 
   // ---------- autoplay blocked (e.g. a reload with sound): play muted, sound on at first touch ----------
-  const mutedForAutoplayRef = useRef(false);
   const handleAutoplayBlockedRef = useRef(() => {});
   handleAutoplayBlockedRef.current = () => {
     const yt = ytRef.current;
@@ -569,6 +694,30 @@ export function PlayerProvider({ children }) {
     return () => { window.removeEventListener('blur', onWindowBlur); clearInterval(id); };
   }, [restoreSound]);
 
+  /** Where the video is: { duration, position, rate } in seconds, or null (not ready / live). */
+  const getTimes = useCallback(() => {
+    const yt = ytRef.current;
+    if (!yt || !readyRef.current || currentRef.current?.liveStatus === 'live') return null;
+    try {
+      return { duration: yt.getDuration?.() || 0, position: yt.getCurrentTime?.() || 0, rate: yt.getPlaybackRate?.() || 1 };
+    } catch { return null; }
+  }, []);
+
+  // ---------- lock screen, notification and media keys ----------
+  useMediaSession({
+    current,
+    status,
+    actions: {
+      play,
+      pause,
+      next: () => playNextRef.current({ auto: false }),
+      previous: playPrevious,
+      seekBy: controls.seekBy,
+      seekTo: controls.seekTo,
+      position: getTimes,
+    },
+  });
+
   // Clean up the player when the app unmounts (and under StrictMode's double-mount).
   useEffect(() => () => {
     try { ytRef.current?.destroy?.(); } catch { /* already gone */ }
@@ -576,114 +725,11 @@ export function PlayerProvider({ children }) {
     readyRef.current = false;
   }, []);
 
-  const getCurrentTime = useCallback(() => ytRef.current?.getCurrentTime?.() ?? 0, []);
-
-  /** Copy a YouTube link to the current video (with the current time once past 5s). Button + "C". */
-  const copyLink = useCallback(async () => {
-    const c = currentRef.current;
-    if (!c) return;
-    const t = Math.floor(ytRef.current?.getCurrentTime?.() ?? 0);
-    const url = watchUrl(c.id, t > 5 ? t : 0);
-    try {
-      await navigator.clipboard.writeText(url);
-      notify.success('Link copied', { id: 'copied' });
-    } catch {
-      notify.warning("Couldn't copy the link", { detail: url, id: 'copied' });
-    }
-  }, []);
-  /** 0–9 keys: jump to 0%…90% of the video, like YouTube (not for live streams). */
-  const seekToFraction = useCallback((fraction) => {
-    const yt = ytRef.current;
-    if (!yt || !readyRef.current || currentRef.current?.liveStatus === 'live') return;
-    try {
-      const d = yt.getDuration?.() || 0;
-      if (d > 0) yt.seekTo(Math.min(d - 0.5, d * fraction), true);
-    } catch { /* not ready */ }
-  }, []);
-
-  /** Shift + arrows: one speed step faster (+1) or slower (−1). Kept for the next videos too. */
-  const changeSpeed = useCallback((step) => {
-    const yt = ytRef.current;
-    if (!yt || !readyRef.current || !currentRef.current) return;
-    let speeds = SPEEDS;
-    try { const offered = yt.getAvailablePlaybackRates?.(); if (offered?.length) speeds = offered; } catch { /* default list */ }
-    // Live streams (and a few videos) only play at normal speed: say so instead of pretending.
-    if (speeds.length <= 1) { notify.info('This video only plays at normal speed', { id: 'speed' }); return; }
-    let now = speedRef.current;
-    try { now = yt.getPlaybackRate?.() ?? now; } catch { /* keep ours */ }
-    const i = speeds.indexOf(now) >= 0 ? speeds.indexOf(now) : speeds.indexOf(1);
-    const next = speeds[Math.min(speeds.length - 1, Math.max(0, i + step))];
-    speedRef.current = next;
-    try { yt.setPlaybackRate(next); } catch { /* not ready */ }
-    notify.info(next === 1 ? 'Speed: normal' : `Speed: ${next}×`, { id: 'speed' });
-  }, []);
-
-  /** ↑ / ↓: volume in steps of 5%. Up while muted turns the sound back on first. */
-  const changeVolume = useCallback((step) => {
-    const yt = ytRef.current;
-    if (!yt || !readyRef.current || !currentRef.current) return;
-    mutedForAutoplayRef.current = false;
-    try {
-      let v = yt.getVolume?.() ?? 100;
-      if (yt.isMuted?.()) {
-        if (step < 0) { notify.info('Muted', { id: 'volume' }); return; }
-        yt.unMute();
-      }
-      v = Math.max(0, Math.min(100, Math.round((v + step) / 5) * 5));
-      yt.setVolume(v);
-      if (v === 0) yt.mute();
-      notify.info(v === 0 ? 'Muted' : `Volume ${v}%`, { id: 'volume' });
-    } catch { /* not ready */ }
-  }, []);
-
-  /** M: sound off / on. */
-  const toggleMute = useCallback(() => {
-    const yt = ytRef.current;
-    if (!yt || !readyRef.current || !currentRef.current) return;
-    mutedForAutoplayRef.current = false;
-    try {
-      if (yt.isMuted?.()) { yt.unMute(); notify.info(`Sound on · ${yt.getVolume?.() ?? 100}%`, { id: 'volume' }); }
-      else { yt.mute(); notify.info('Muted', { id: 'volume' }); }
-    } catch { /* not ready */ }
-  }, []);
-
-  /** ← / →: 5 seconds back / forward (not in live streams). */
-  const seekBy = useCallback((seconds) => {
-    const yt = ytRef.current;
-    if (!yt || !readyRef.current || currentRef.current?.liveStatus === 'live') return;
-    try {
-      const d = yt.getDuration?.() || 0;
-      const t = (yt.getCurrentTime?.() || 0) + seconds;
-      yt.seekTo(Math.max(0, d ? Math.min(d - 0.5, t) : t), true);
-    } catch { /* not ready */ }
-  }, []);
-
-  /** F: the video full screen (and back). Works from the big player and the mini player. */
-  const toggleFullscreen = useCallback(() => {
-    if (document.fullscreenElement) { document.exitFullscreen?.().catch(() => {}); return; }
-    const stage = stageRef.current;
-    if (!stage || !currentRef.current) return;
-    stage.requestFullscreen?.().catch(() => notify.warning("Couldn't go full screen", { id: 'fullscreen' }));
-  }, []);
-
-  const togglePlay = useCallback(() => {
-    const yt = ytRef.current;
-    if (!yt) return;
-    if (status === 'playing') {
-      wantPlayingRef.current = false;
-      yt.pauseVideo();
-    } else {
-      wantPlayingRef.current = true;
-      yt.playVideo();
-    }
-  }, [status]);
-
   const value = useMemo(() => ({
-    current, status, error, note, pendingAdvance, queueRow, queueRowId,
+    current, status, error, note, pendingAdvance, queueRow, queueRowId, sleep,
     hostRef, stageRef,
-    playNow, playNext, playPrevious, playFromQueue, retry, togglePlay, getCurrentTime, copyLink,
-    seekToFraction, changeSpeed, toggleFullscreen, changeVolume, toggleMute, seekBy,
-    pause: () => { wantPlayingRef.current = false; try { ytRef.current?.pauseVideo?.(); } catch { /* not ready */ } },
+    playNow, playNext, playPrevious, playFromQueue, retry, togglePlay, pause, setSleepTimer, toggleCaptions, getTimes,
+    ...controls,
     dismissNote: () => setNote(null),
     skip: () => playNext({ auto: false }),
     reset: () => {
@@ -693,13 +739,15 @@ export function PlayerProvider({ children }) {
       errorRef.current = null;
       queueRowRef.current = null;
       setQueueRowState(null);
+      queueRepo.setPlaying(null);
       backRef.current = [];
       historyCursorRef.current = null;
       visitedBackRef.current = new Set();
+      setSleep(null);
       setCurrent(null); setStatus('idle'); setError(null); setNote(null); setPendingAdvance(false);
       try { ytRef.current?.stopVideo?.(); } catch { /* */ }
     },
-  }), [current, status, error, note, pendingAdvance, queueRow, queueRowId, playNow, playNext, playPrevious, playFromQueue, retry, togglePlay, getCurrentTime, copyLink, seekToFraction, changeSpeed, toggleFullscreen, changeVolume, toggleMute, seekBy]);
+  }), [current, status, error, note, pendingAdvance, queueRow, queueRowId, sleep, playNow, playNext, playPrevious, playFromQueue, retry, togglePlay, pause, setSleepTimer, toggleCaptions, getTimes, controls, setSleep, setStatus]);
 
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
 }

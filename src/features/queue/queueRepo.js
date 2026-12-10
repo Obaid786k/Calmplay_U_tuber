@@ -17,6 +17,7 @@ function toRow(video, position, startSeconds = 0) {
     unresolved: !!video.unresolved,
     startSeconds: startSeconds || video.startSeconds || 0,
     addedAt: Date.now(),
+    detailsAt: video.unresolved ? 0 : Date.now(), // see lib/freshness.js
   };
 }
 
@@ -37,7 +38,29 @@ export function rowToVideo(row) {
   };
 }
 
+// The queue row on screen as "Playing" (set by the player). "Play next" inserts after it.
+let playingRowId = null;
+
+/**
+ * Where "Play next" puts new rows: right after the playing row, and after the rows already added
+ * with "Play next" since (flag upNext) — so several adds keep the order you added them in, like
+ * a music app's "Play next". -1 → nothing is playing from the queue: add at the end.
+ */
+function upNextIndex(rows) {
+  let i = rows.findIndex((r) => r.id === playingRowId);
+  if (i < 0) return -1;
+  while (rows[i + 1]?.upNext) i += 1;
+  return i;
+}
+
 export const queueRepo = {
+  /** The player tells the queue which row is playing (null = none). */
+  setPlaying(id) {
+    playingRowId = id ?? null;
+    // A row that has started playing is no longer "waiting to play next".
+    if (id != null) db.queue.where('id').equals(id).modify((r) => { if (r.upNext) r.upNext = false; }).catch(() => {});
+  },
+
   all: () => db.queue.orderBy('position').toArray(),
 
   get: (id) => db.queue.get(id),
@@ -79,8 +102,13 @@ export const queueRepo = {
     return (await db.queue.orderBy('position').first()) ?? null;
   },
 
-  /** @returns {Promise<{ added:number, duplicates:number, full:boolean }>} */
-  async addMany(videos, { atStart = false } = {}) {
+  /**
+   * Add videos that aren't queued yet. Where: at the end (default), at the start, or with
+   * `next` right after the playing video (see upNextIndex).
+   * @returns {Promise<{ added:number, duplicates:number, full:boolean, next:boolean }>}
+   * next = they went in to play next (false when nothing was playing, so they went at the end)
+   */
+  async addMany(videos, { atStart = false, next = false } = {}) {
     return db.transaction('rw', db.queue, async () => {
       const rows = await db.queue.orderBy('position').toArray();
       const existing = new Set(rows.map((r) => r.videoId));
@@ -94,17 +122,25 @@ export const queueRepo = {
       const room = MAX_QUEUE - rows.length;
       const accepted = fresh.slice(0, Math.max(0, room));
       const full = fresh.length > accepted.length;
-      if (accepted.length === 0) return { added: 0, duplicates, full };
+      if (accepted.length === 0) return { added: 0, duplicates, full, next: false };
 
+      const after = next ? upNextIndex(rows) : -1;
       if (atStart) {
         // Shift everything down, then insert at the top in the given order.
         await Promise.all(rows.map((r, i) => db.queue.update(r.id, { position: i + accepted.length })));
         await db.queue.bulkAdd(accepted.map((v, i) => toRow(v, i)));
+      } else if (after >= 0) {
+        // Number every row again, with the new ones in the gap after `after`.
+        const n = accepted.length;
+        await Promise.all(rows.map((r, i) => (i > after || r.position !== i
+          ? db.queue.update(r.id, { position: i > after ? i + n : i })
+          : null)));
+        await db.queue.bulkAdd(accepted.map((v, i) => ({ ...toRow(v, after + 1 + i), upNext: true })));
       } else {
         const base = rows.length ? rows[rows.length - 1].position + 1 : 0;
         await db.queue.bulkAdd(accepted.map((v, i) => toRow(v, base + i)));
       }
-      return { added: accepted.length, duplicates, full };
+      return { added: accepted.length, duplicates, full, next: after >= 0 };
     });
   },
 
@@ -124,27 +160,10 @@ export const queueRepo = {
     return row ? [row] : [];
   },
 
-  async takeById(id) {
-    return db.transaction('rw', db.queue, async () => {
-      const row = await db.queue.get(id);
-      if (row) await db.queue.delete(id);
-      return row ?? null;
-    });
-  },
-
-  /** Read the first row, delete it, return it — atomically. */
-  async shiftNext() {
-    return db.transaction('rw', db.queue, async () => {
-      const first = await db.queue.orderBy('position').first();
-      if (first) await db.queue.delete(first.id);
-      return first ?? null;
-    });
-  },
-
   /** Rewrite positions 0..n-1 in the given order (n ≤ 200, simple and robust). */
   async reorder(orderedIds) {
     await db.transaction('rw', db.queue, async () => {
-      await Promise.all(orderedIds.map((id, i) => db.queue.update(id, { position: i })));
+      await Promise.all(orderedIds.map((id, i) => db.queue.update(id, { position: i, upNext: false })));
     });
   },
 
@@ -159,6 +178,30 @@ export const queueRepo = {
     }
     await this.reorder(ids);
     return ids.length;
+  },
+
+  /**
+   * Undo a shuffle: put the rows back in an earlier order (row ids). Rows removed since are
+   * skipped; rows added since keep their place at the end.
+   */
+  async restoreOrder(orderedIds) {
+    await db.transaction('rw', db.queue, async () => {
+      const rows = await db.queue.orderBy('position').toArray();
+      const have = new Set(rows.map((r) => r.id));
+      const order = orderedIds.filter((id) => have.has(id));
+      const placed = new Set(order);
+      for (const r of rows) if (!placed.has(r.id)) order.push(r.id);
+      await Promise.all(order.map((id, i) => db.queue.update(id, { position: i })));
+    });
+  },
+
+  /** Remove several rows (multi-select). @returns the removed rows, for Undo */
+  async removeMany(ids) {
+    return db.transaction('rw', db.queue, async () => {
+      const rows = (await db.queue.bulkGet(ids)).filter(Boolean);
+      await db.queue.bulkDelete(rows.map((r) => r.id));
+      return rows;
+    });
   },
 
   async clear() {
@@ -184,6 +227,7 @@ export const queueRepo = {
           title: v.title, channelId: v.channelId, channelTitle: v.channelTitle,
           thumbnailUrl: v.thumbnailUrl, durationSec: v.durationSec, liveStatus: v.liveStatus,
           embeddable: v.embeddable !== false, madeForKids: !!v.madeForKids, unresolved: false,
+          detailsAt: Date.now(), detailsExpired: false,
         });
       }));
     });

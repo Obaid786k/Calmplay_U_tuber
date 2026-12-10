@@ -1,26 +1,31 @@
 import { historyRowToVideo } from '@/features/history/historyRepo';
 import Thumbnail from '@/components/ui/Thumbnail';
-import { PlusIcon, DeleteIcon, BarsIcon } from '@/components/icons';
+import { SelectBox } from '@/features/selection/SelectionBar';
+import { PlusIcon, DeleteIcon, BarsIcon, BookmarkIcon } from '@/components/icons';
 
 /**
  * One played video on the History page: a big thumbnail (sized by the space the page has),
  * a two-line title that plays it again, channel, when it was watched and how often.
  * Actions on the right: add to queue (secondary) and remove (danger, with Undo toast).
  */
-export default function HistoryCard({ row, when, isCurrent, playing, onPlay, onAdd, onRemove }) {
+export default function HistoryCard({ row, when, isCurrent, playing, onPlay, onAdd, onSave, onRemove, selection }) {
   const video = historyRowToVideo(row);
   const plays = row.playCount ?? 1;
+  const selecting = !!selection;
+  const act = selecting ? (e) => { e.stopPropagation(); selection.toggle(e); } : () => onPlay(video);
   return (
     <article
-      className={`group flex items-start gap-3 rounded-2xl p-2 transition-colors duration-200 @xl/stage:gap-4 ${isCurrent ? 'bg-secondary-soft/60' : 'hover:bg-surface'}`}
+      onClick={selecting ? (e) => selection.toggle(e) : undefined}
+      className={`group flex items-start gap-3 rounded-2xl p-2 transition-colors duration-200 @xl/stage:gap-4 ${selection?.checked ? 'row-selected' : isCurrent ? 'bg-secondary-soft/60' : 'hover:bg-surface'} ${selecting ? 'cursor-pointer select-none' : ''}`}
     >
+      {selecting ? <span className="self-center"><SelectBox checked={selection.checked} onToggle={selection.toggle} label={`Select ${row.title}`} /></span> : null}
       <div className="w-36 shrink-0 @xl/stage:w-48 @5xl/stage:w-60">
-        <Thumbnail video={video} fluid label="Play again" onPlay={() => onPlay(video)} />
+        <Thumbnail video={video} fluid label={selecting ? 'Select' : 'Play again'} onPlay={act} />
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-1 pt-0.5">
         <button
           type="button"
-          onClick={() => onPlay(video)}
+          onClick={act}
           className="line-clamp-2 border-0 bg-transparent p-0 text-left text-[14px] font-semibold leading-snug text-ink transition-colors hover:text-primary-soft-ink @xl/stage:text-[15px]"
         >
           {row.title}
@@ -36,7 +41,13 @@ export default function HistoryCard({ row, when, isCurrent, playing, onPlay, onA
           {row.liveStatus === 'live' ? <span className="badge badge-live"><span className="h-1.5 w-1.5 rounded-full bg-current" />Live</span> : null}
         </div>
       </div>
+      {selecting ? null : (
       <div className="flex shrink-0 items-center gap-0.5 self-center">
+        {onSave ? (
+          <button type="button" className="ib ib-ghost ib-sec" onClick={() => onSave(video)} aria-label={`Save to playlist: ${row.title}`} title="Save to playlist">
+            <BookmarkIcon size={17} />
+          </button>
+        ) : null}
         <button type="button" className="ib ib-ghost ib-sec" onClick={() => onAdd(video)} aria-label={`Add to queue: ${row.title}`} title="Add to queue">
           <PlusIcon size={17} strokeWidth={2} />
         </button>
@@ -44,6 +55,7 @@ export default function HistoryCard({ row, when, isCurrent, playing, onPlay, onA
           <DeleteIcon size={17} />
         </button>
       </div>
+      )}
     </article>
   );
 }

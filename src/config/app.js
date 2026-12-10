@@ -10,20 +10,40 @@ export const PLAYER_HOST = 'https://www.youtube-nocookie.com';
 export const IFRAME_API_URL = 'https://www.youtube.com/iframe_api';
 export const IFRAME_API_TIMEOUT_MS = 10_000;
 
-export const MAX_QUEUE = 200;
+export const MAX_QUEUE = 50; // videos waiting in the queue; more are refused with a message
 export const MAX_LINKS_PER_PASTE = 25;
-export const RETENTION_DAYS = 30;
+export const MAX_PLAYLIST_ITEMS = 500;  // videos in one of your playlists
+export const MAX_PLAYLISTS = 200;
+export const MAX_NOTE_CHARS = 2000;      // one note's text
+export const MAX_NOTE_TOPIC_CHARS = 60;
+export const WATCH_FLUSH_MS = 15_000;      // Stats: how often the watch time is written while playing
+export const WATCH_MAX_STEP_S = 90;        // …and the most one write may add (a sleeping laptop isn't watching)
+// History and the queue stay until you delete them. YouTube's developer policy only lets an app
+// keep YouTube details (titles, channel names…) for 30 days without refreshing them, so older
+// rows are refreshed from the API — and, if that can't happen in time, shown as "YouTube video"
+// until it can. See lib/freshness.js.
+export const DETAILS_MAX_AGE_DAYS = 30;
+export const DETAILS_REFRESH_AFTER_DAYS = 25; // refresh a little early, so nothing reaches 30
+export const SEARCHES_KEEP_DAYS = 30;          // recent searches (your own words) still expire
 export const RECENT_SEARCHES_MAX = 10;
 export const RECENT_PLAYED_MAX = 20; // rows in the panel's "Recent" tab
 export const SEARCH_MIN_CHARS = 2;
 export const RESUME_SAVE_EVERY_MS = 5_000;
 export const RESUME_MIN_SECONDS = 10;
 export const PREVIOUS_RESTART_SECONDS = 5;
-export const PRUNE_EVERY_MS = 6 * 60 * 60 * 1000;
+export const PRUNE_EVERY_MS = 6 * 60 * 60 * 1000; // how often the upkeep below runs
 
 export const THEME_STORAGE_KEY = 'calmplay-theme';
 
-// Focus mode (T): the top bar's controls fade after this long without the mouse moving.
+// Parts of the app that can be switched off while they're not ready.
+export const FEATURES = {
+  // Video suggestions — "Up next for you" under the player and "Popular right now" under the empty
+  // player. Off for now: they only had the mock API's sample videos (/trending). With false the
+  // app never calls /trending. Set to true once real suggestions are wired up.
+  suggestions: false,
+};
+
+// Cinema mode (T): the cinema bars fade after this long without the mouse moving.
 export const FOCUS_IDLE_MS = 2500;
 // …but first the video frame stops catching the mouse for this long: a mouse still moving over
 // the video then reaches the app and keeps the controls up (no flicker while you move).
@@ -40,26 +60,39 @@ export const MINI_PLAYER = {
   edgeGap: 12,            // dragging keeps the whole player this far inside the window
   storageKey: 'calmplay-mini-pos',
   flipMs: 280,
+  swipePx: 56,            // phones: swipe the mini player this far up (big player) or down (close)
+  swipeSpeed: 0.6,        // …or flick it faster than this (px per ms)
+};
+
+// Phones: the side panel (queue, recent, chapters, notes) is a bottom sheet.
+export const SHEET = {
+  breakpoint: 768,        // below this width (same as the bottom nav)
+  closePx: 110,           // drag the handle down this far to close it…
+  closeSpeed: 0.6,        // …or flick it (px per ms)
 };
 
 export const DEFAULT_SETTINGS = {
-  theme: 'dark', // dark | light | dim | system
-  displayName: 'Crockcroch',
+  theme: 'dark', // dark | light | dim | aurora | paper
+  displayName: '',       // empty → the avatar shows a person icon
   autoplayNext: true,
+  queueAddMode: 'next', // next = added videos play right after the current one | end = at the end of the queue
   backgroundPlay: true, // keep the queue going while the tab is hidden / minimised
-  showSuggestions: false, // "Up next for you" under the player; hidden = bigger player
+  showSuggestions: false, // "Mix for you" opened under the player; closed = bigger player
   resumeOnStart: true,    // on reload, the last video carries on playing from where it was
   loopQueue: false,
   repeatOne: false,
+  captions: false,        // captions on every video (C, or the CC button)
   autoSubmitPaste: true,
   regionCode: guessRegion(),
   safeSearch: 'moderate', // moderate | strict
   historyEnabled: true,
   reduceMotion: 'system', // system | on
-  leftRail: true,
   rightPanel: true,
   panelView: 'queue', // queue | recent | search  (History and Settings are pages)
-  resume: null, // { video, positionSec }
+  chaptersSync: true,     // the Chapters panel follows the video (highlight + scroll)
+  chaptersLayout: 'bar',  // with Chapters or Notes open: bar = queue folded into a bar below | split = half and half
+  statsEnabled: true,     // count watch time for Stats (on this device only; off while history is off too)
+  // (The "continue where you left off" position is not a setting: see player/resumeStore.js.)
 };
 
 /** Two-letter country from the browser language: "en-GB" → GB, "de" → DE, "zh-Hant-TW" → TW. */

@@ -63,6 +63,5 @@ export const api = {
     if (pageToken) p.set('pageToken', pageToken);
     return apiGet(`/search?${p}`, opts);
   },
-  suggestions: (videoId, regionCode, opts) => apiGet(`/videos/${encodeURIComponent(videoId)}/suggestions?${new URLSearchParams({ regionCode })}`, opts),
   trending: (regionCode, opts) => apiGet(`/trending?${new URLSearchParams({ regionCode })}`, opts),
 };

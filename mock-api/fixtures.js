@@ -6,7 +6,11 @@ const day = 86_400_000;
 const ago = (d) => new Date(Date.now() - d * day).toISOString();
 
 export const CATALOG = [
-  { id: 'M7lc1UVf-VE', title: 'YouTube Developers Live: Embedded Web Player Customization', channelTitle: 'Google for Developers', durationSec: 1344, publishedAt: ago(4000), viewCount: 2_400_000, categoryId: '28' },
+  {
+    id: 'M7lc1UVf-VE', title: 'YouTube Developers Live: Embedded Web Player Customization', channelTitle: 'Google for Developers', durationSec: 1344, publishedAt: ago(4000), viewCount: 2_400_000, categoryId: '28',
+    // Sample chapters (mock only) so the Chapters panel has something to show.
+    description: 'How to customise the embedded YouTube player.\n\n0:00 Welcome\n1:12 The embed code\n4:05 Player parameters\n9:30 The IFrame API\n15:48 Events and errors\n20:10 Q&A',
+  },
   { id: 'bHQqvYy5KYo', title: 'Sample video from the IFrame API docs', channelTitle: 'Google for Developers', durationSec: 262, publishedAt: ago(3800), viewCount: 840_000, categoryId: '28' },
   { id: 'FAtdv94yzp4', title: 'Another sample from the IFrame API docs', channelTitle: 'Google for Developers', durationSec: 211, publishedAt: ago(3700), viewCount: 520_000, categoryId: '28' },
   { id: 'jfKfPfyJRdk', title: 'lofi hip hop radio — beats to relax/study to', channelTitle: 'Lofi Girl', durationSec: 0, publishedAt: ago(900), viewCount: 1_200_000, liveStatus: 'live', categoryId: '10' },

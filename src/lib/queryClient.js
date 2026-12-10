@@ -4,7 +4,6 @@ import { shouldRetry } from '@/lib/apiErrors';
 export const queryKeys = {
   videos: (ids) => ['videos', [...ids].sort().join(',')],
   search: (q, region, safe) => ['search', q, region, safe],
-  suggestions: (videoId, region) => ['suggestions', videoId, region],
   trending: (region) => ['trending', region],
 };
 

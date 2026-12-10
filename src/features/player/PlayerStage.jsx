@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import { usePlayer } from '@/features/player/PlayerProvider';
+import { usePlaybackClock } from '@/features/player/usePlaybackClock';
 import { WaveIcon } from '@/components/icons';
 
 // Big: .player-fit (index.css) sizes it to the real space of the middle column; everything under
@@ -14,6 +16,7 @@ const MINI = 'relative aspect-video w-full shrink-0 overflow-hidden bg-[var(--pl
  */
 export default function PlayerStage({ mini = false, animateSize = false }) {
   const { hostRef, stageRef, current } = usePlayer();
+  const fullscreen = useIsFullscreen(stageRef);
   return (
     <div
       ref={stageRef}
@@ -26,6 +29,7 @@ export default function PlayerStage({ mini = false, animateSize = false }) {
       <div className={current ? 'absolute inset-0' : 'invisible absolute inset-0'}>
         <div ref={hostRef} className="h-full w-full [&>iframe]:block [&>iframe]:h-full [&>iframe]:w-full" />
       </div>
+      {fullscreen && current ? <FullscreenProgress /> : null}
       {!current ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
           <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary-soft text-primary-soft-ink"><WaveIcon size={28} /></span>
@@ -35,6 +39,33 @@ export default function PlayerStage({ mini = false, animateSize = false }) {
           </div>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** Whether this element is the full-screen one right now (F, or the browser's own controls). */
+function useIsFullscreen(ref) {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const update = () => setOn(!!ref.current && document.fullscreenElement === ref.current);
+    update();
+    document.addEventListener('fullscreenchange', update);
+    return () => document.removeEventListener('fullscreenchange', update);
+  }, [ref]);
+  return on;
+}
+
+/**
+ * Full screen only: a hairline along the bottom edge showing how far the video is — a quiet hint
+ * that never covers the picture or catches the mouse (YouTube's own bar still appears on hover).
+ */
+function FullscreenProgress() {
+  const times = usePlaybackClock(true, 500);
+  const fraction = times?.duration > 0 ? Math.min(1, Math.max(0, times.position / times.duration)) : null;
+  if (fraction == null) return null;
+  return (
+    <div className="fs-progress" aria-hidden="true">
+      <div className="fs-progress-fill" style={{ transform: `scaleX(${fraction})` }} />
     </div>
   );
 }

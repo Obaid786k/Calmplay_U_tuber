@@ -2,8 +2,8 @@ import { useEffect, useRef } from 'react';
 import { FOCUS_ARM_MS, FOCUS_IDLE_MS } from '@/config/app';
 
 /**
- * Focus mode, cinema style: when the mouse rests, the top bar's controls fade out and the cursor
- * hides — only the logo and the video stay. Any mouse movement brings them back; then the cycle
+ * Cinema mode (T): when the mouse rests, the cinema bars above and below the video fade out and
+ * the cursor hides — only the video stays. Any mouse movement brings them back; then the cycle
  * starts again.
  *
  * States on <html data-chrome>:  (none) shown · "armed" · "idle"
@@ -18,7 +18,8 @@ export function useFocusChrome(focusMode, togglePlay) {
 
   useEffect(() => {
     const root = document.documentElement;
-    if (!focusMode) { delete root.dataset.chrome; return undefined; }
+    if (!focusMode) { delete root.dataset.chrome; delete root.dataset.cinema; return undefined; }
+    root.dataset.cinema = ''; // the theatre look (index.css, "Cinema mode")
 
     let state = 'shown';
     let idleTimer = 0;
@@ -55,6 +56,7 @@ export function useFocusChrome(focusMode, togglePlay) {
       window.removeEventListener('pointermove', wake);
       window.removeEventListener('pointerdown', onPointerDown, true);
       delete root.dataset.chrome;
+      delete root.dataset.cinema;
     };
   }, [focusMode]);
 }

@@ -2,7 +2,7 @@ import { useState } from "react";
 import {
   SearchIcon,
   LinkIcon,
-  FocusIcon,
+  FilmIcon,
   PanelIcon,
   WaveIcon,
   MoonIcon,
@@ -98,17 +98,17 @@ export default function TopBar() {
   }
 
   return (
-    <header className="flex h-[68px] shrink-0 items-center gap-3 border-b border-line bg-panel px-3 sm:gap-4 sm:pl-4 sm:pr-5">
+    <header className="flex h-17 shrink-0 items-center gap-3 border-b border-line bg-panel px-3 sm:gap-4 sm:pl-4 sm:pr-5">
       <a
         href="/"
         onClick={(e) => {
           e.preventDefault();
           closePage();
         }}
-        className="flex shrink-0 items-center gap-2.5 text-ink no-underline hover:no-underline lg:min-w-[180px]"
+        className="flex shrink-0 items-center gap-2.5 text-ink no-underline hover:no-underline lg:min-w-45"
         aria-label="Calmplay home"
       >
-        <span className="flex h-[34px] w-[34px] items-center justify-center rounded-[10px] bg-primary text-on-primary">
+        <span className="flex h-8.5 w-8.5 items-center justify-center rounded-[10px] bg-primary text-on-primary">
           <WaveIcon size={19} />
         </span>
         <span className="hidden text-lg font-bold tracking-[-0.01em] sm:inline">
@@ -116,8 +116,8 @@ export default function TopBar() {
         </span>
       </a>
 
-      {/* chrome-fade: in focus mode these fade out when the mouse rests (useFocusChrome); the logo stays. */}
-      <div className="chrome-fade relative mx-auto flex h-11 min-w-0 max-w-[880px] flex-1 items-stretch rounded-xl border border-line bg-surface">
+      {/* In cinema mode (T) this bar is replaced by the cinema bar (features/player/Cinema.jsx). */}
+      <div className="chrome-fade relative mx-auto flex h-11 min-w-0 max-w-220 flex-1 items-stretch rounded-xl border border-line bg-surface">
         <form
           role="search"
           onSubmit={submitSearch}
@@ -188,7 +188,7 @@ export default function TopBar() {
         ) : null}
       </div>
 
-      <div className="chrome-fade flex shrink-0 items-center justify-end gap-2 lg:min-w-[180px]">
+      <div className="chrome-fade flex shrink-0 items-center justify-end gap-2 lg:min-w-45">
         <InstallButton compact />
         <button
           type="button"
@@ -208,10 +208,10 @@ export default function TopBar() {
           className="ib ib-md"
           onClick={toggleFocus}
           aria-pressed={focusMode}
-          aria-label="Focus mode"
-          title={`Focus mode: ${focusMode ? "on" : "off"}  T`}
+          aria-label="Cinema mode"
+          title="Cinema mode  T"
         >
-          <FocusIcon size={18} />
+          <FilmIcon size={18} />
         </button>
         {!rightOpen || focusMode ? (
           <button

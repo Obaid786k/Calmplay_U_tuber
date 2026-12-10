@@ -12,13 +12,15 @@ import { api } from '@/lib/apiClient';
 import { formatTotal } from '@/lib/format';
 import VideoRow from '@/components/ui/VideoRow';
 import EmptyState, { RowSkeletons } from '@/components/ui/EmptyState';
-import { ShuffleIcon, LoopIcon, PlusIcon, DeleteIcon, DragIcon, CloseIcon, AddSquareIcon, BarsIcon } from '@/components/icons';
+import { useSelection, rowSelection } from '@/features/selection/useSelection';
+import SelectionBar, { SelectButton } from '@/features/selection/SelectionBar';
+import { ShuffleIcon, LoopIcon, PlusIcon, DeleteIcon, DragIcon, CloseIcon, AddSquareIcon, BarsIcon, BookmarkIcon, PlaylistAddIcon } from '@/components/icons';
 
 export default function QueueView() {
-  const { rows, loading, totalSec, remove, reorder, shuffle } = useQueue();
+  const { rows, loading, totalSec, remove, removeMany, reorder, shuffle } = useQueue();
   const { playFromQueue, queueRow, status } = usePlayer();
   const [loop, setLoop] = useSetting('loopQueue');
-  const { addOpen, setAddOpen } = useUi();
+  const { addOpen, setAddOpen, openSave } = useUi();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -44,6 +46,9 @@ export default function QueueView() {
   const fromPosition = currentIndex >= 0 ? shown[currentIndex].position : queueRow?.position;
   const afterIndex = fromPosition == null ? 0 : shown.findIndex((r) => r.position > fromPosition);
   const nextIndex = afterIndex >= 0 ? afterIndex : 0;
+  const sel = useSelection(shown.map((r) => r.id));
+  const picked = () => shown.filter((r) => sel.isSelected(r.id));
+  const done = (fn) => () => { const list = picked(); sel.stop(); fn(list); };
 
   function onDragEnd({ active, over }) {
     if (!over || active.id === over.id) return;
@@ -55,6 +60,17 @@ export default function QueueView() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
+      {sel.selecting ? (
+        <SelectionBar
+          sel={sel}
+          total={shown.length}
+          compact
+          actions={[
+            { label: 'Save to playlist', Icon: BookmarkIcon, onClick: done((list) => openSave(list.map(rowToVideo))) },
+            { label: 'Remove from queue', Icon: DeleteIcon, danger: true, onClick: done((list) => removeMany(list.map((r) => r.id))) },
+          ]}
+        />
+      ) : (
       <div className="flex items-center justify-between gap-2 px-1">
         <div>
           <h2 className="m-0 text-[15px] font-bold">Your queue</h2>
@@ -65,19 +81,25 @@ export default function QueueView() {
         <div className="flex items-center gap-1.5">
           {/* Queue order tools as one group: Shuffle (action) · Loop (toggle: grey off / solid on).
               Autoplay lives in Settings → Playback (and the A key). + is the main action. */}
-          <div role="group" aria-label="Queue order" className="flex items-center gap-0.5 rounded-xl border border-line bg-surface p-[3px]">
+          <div role="group" aria-label="Queue order" className="flex items-center gap-0.5 rounded-xl border border-line bg-surface p-0.75">
             <button type="button" className="ib ib-ghost ib-sec" style={{ '--size': '32px' }} onClick={shuffle} disabled={rows.length < 2} aria-label="Shuffle queue" title="Shuffle queue  S">
               <ShuffleIcon size={16} />
             </button>
             <button type="button" className="ib ib-ghost" style={{ '--size': '32px' }} onClick={() => setLoop(!loop)} aria-pressed={!!loop} aria-label="Loop queue" title={`Loop queue: ${loop ? 'on' : 'off'}`}>
               <LoopIcon size={16} />
             </button>
+            <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-line" />
+            <button type="button" className="ib ib-ghost ib-sec" style={{ '--size': '32px' }} onClick={() => openSave(shown.map(rowToVideo))} disabled={!rows.length} aria-label="Save queue as a playlist" title="Save queue as a playlist">
+              <PlaylistAddIcon size={16} />
+            </button>
+            <SelectButton sel={sel} disabled={!rows.length} />
           </div>
           <button type="button" className="ib ib-primary" onClick={() => setAddOpen(!addOpen)} aria-expanded={addOpen} aria-label="Add videos to queue" title="Add videos">
             <PlusIcon size={16} strokeWidth={2.2} />
           </button>
         </div>
       </div>
+      )}
 
       {addOpen ? <AddPopover onClose={() => setAddOpen(false)} /> : null}
 
@@ -95,6 +117,7 @@ export default function QueueView() {
                     isCurrent={i === currentIndex}
                     playing={status === 'playing'}
                     isNext={i === nextIndex && i !== currentIndex}
+                    selection={rowSelection(sel, row.id)}
                     onPlay={() => playFromQueue(row.id)}
                     onRemove={() => remove(row.id)}
                   />
@@ -108,8 +131,8 @@ export default function QueueView() {
   );
 }
 
-function SortableRow({ row, isCurrent, playing, isNext, onPlay, onRemove }) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: row.id });
+function SortableRow({ row, isCurrent, playing, isNext, selection, onPlay, onRemove }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: row.id, disabled: !!selection });
   const video = rowToVideo(row);
   const blocked = row.embeddable === false || row.liveStatus === 'upcoming';
   return (
@@ -122,6 +145,7 @@ function SortableRow({ row, isCurrent, playing, isNext, onPlay, onRemove }) {
         video={video}
         onPlay={blocked ? undefined : onPlay}
         dimmed={blocked}
+        selection={selection}
         className={isCurrent ? 'bg-secondary-soft/60' : ''}
         badge={isCurrent
           ? <span className="badge badge-playing">{playing ? <BarsIcon size={11} /> : null}{playing ? 'Playing' : 'Now'}</span>
@@ -185,7 +209,7 @@ function AddPopover({ onClose }) {
         <button type="submit" className="btn btn-primary" disabled={busy || !text.trim()}>Add</button>
       </div>
       <span className={`text-xs ${error ? 'text-warning' : 'text-ink-muted'}`} role={error ? 'alert' : undefined}>
-        {error || 'Up to 25 links · spaces or new lines between them'}
+        {error || 'Up to 25 links, or a playlist link · spaces or new lines between them'}
       </span>
     </form>
   );

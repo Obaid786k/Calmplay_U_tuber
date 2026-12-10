@@ -12,6 +12,7 @@
   --ink-2: #B3BCC8;
   --ink-muted: #8A95A3;
   --primary: #5EA2F5;
+  --viz-1: #5598EE;  /* charts (Stats): the accent stepped to pass the chart checks on --surface */
   --primary-hover: #7DB5F8;
   --on-primary: #0B0E13;
   --primary-soft: #1A2A40;
@@ -57,6 +58,7 @@
   --ink-2: #3B4654;
   --ink-muted: #5D6876;
   --primary: #2F6FBF;
+  --viz-1: #2F6FBF;  /* charts (Stats): the accent stepped to pass the chart checks on --surface */
   --primary-hover: #245A9E;
   --on-primary: #FFFFFF;
   --primary-soft: #E3EEFB;
@@ -98,6 +100,7 @@
   --ink-2: #B2BDD0;
   --ink-muted: #8E9AB0;
   --primary: #6AAAF6;
+  --viz-1: #5A9CF0;  /* charts (Stats): the accent stepped to pass the chart checks on --surface */
   --primary-hover: #86BAF8;
   --on-primary: #0B0E13;
   --primary-soft: #1F3352;
@@ -146,6 +149,7 @@
   --ink-2: #45423B;
   --ink-muted: #57534A;
   --primary: #B4502C;
+  --viz-1: #B4502C;  /* charts (Stats): the accent stepped to pass the chart checks on --surface */
   --primary-hover: #9A4324;
   --on-primary: #FFFFFF;
   --primary-soft: #F4DDD2;
@@ -196,6 +200,7 @@
   --ink-2: #4A4462;
   --ink-muted: #6E6656;
   --primary: #FF9A7D;
+  --viz-1: #D9643C;  /* charts (Stats): the accent stepped to pass the chart checks on --surface */
   --primary-hover: #FF8762;
   --on-primary: #2B2640;
   --primary-soft: #FFEDE6;

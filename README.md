@@ -21,7 +21,7 @@ Other scripts:
 | `npm run mock:api` | Mock API only |
 | `npm run build` | Production build into `dist/` (includes the service worker) |
 | `npm run preview` | Serve the production build on :4173 (proxies `/api` to :4000) |
-| `npm test` | Unit tests (link parsing, formatting, queue/history storage, 30-day cleanup) |
+| `npm test` | Unit and app tests (link parsing, formatting, queue/history/playlists/notes storage, stats, 30-day cleanup, the app flows) |
 
 > The PWA install prompt and offline shell only work on the production build (`npm run build && npm run preview`) or over HTTPS.
 
@@ -33,20 +33,59 @@ Later, for a phone: the preview must be reachable on the Wi-Fi (`preview.host: t
 
 ## What's inside
 
+- **Mix for you** (suggestions, made on this device): under the player, from your own history and playlists — no API call, nothing leaves the device (`features/mix`). Signals, each shown on the card: *More from <the channel you're watching>*, *You've played it 6×*, *Haven't played in a while*, *In <playlist> · not played yet*; what you just played (last 6 h), what's queued and what can't play are left out; at most 3 per channel; *New mix* reshuffles. Folded into a slim bar by default — **scroll / swipe down** past the player (or click it) and it opens; *Play mix* plays the first and queues the rest. Also the first shelf on Browse (`I`). Settings → Playback → *Keep "Mix for you" open*. (YouTube-API suggestions — *Popular right now*, `/trending` — stay off: `FEATURES.suggestions = false`.)
+- **Chapters** (`O`, the chapters button under the video, or the chapter chip next to *Ends at*): read from the timestamps in the video's description, with YouTube's rules (starts at 0:00, at least 3, going up, ≥ 10 s each), so they match the marks on YouTube's own bar. They open on top of the side panel; the queue / recent folds into one bar below (*Queue · 12 — Next: …*) — click it for half and half, the chevron folds it again. The playing chapter is marked and fills up; click one to jump; **Sync** keeps it in view as the video moves on. In cinema mode the chapter name shows next to the time and the seek line has chapter breaks. Descriptions are fetched from `/videos` for videos played from the queue / history (memory cache only).
+- **Notes** (`Shift + N`, or the notes button under the video): opens on top of the side panel like Chapters (the queue folds into a bar below). Each note is pinned to a moment — the time is taken when you start writing (click it to take the current time again) — with an optional **topic** (your earlier topics are suggested) and your text; `Ctrl + Enter` saves. Notes are listed in video order with the one you're at marked; click a time to jump there, edit in place, delete with Undo. **Library → Notes** has every note grouped by video, with search and *Export* (a Markdown file with a link to each moment). Stored in IndexedDB (`notes`), backed up, and the video titles in them are refreshed like History's.
+- **Stats** (`G`, rail / bottom bar): watch time per day (per week over 90 days), with a tooltip on every bar and a table view; totals for 7 / 30 / 90 days with the change vs the period before, videos and plays, daily average, streak (days in a row with a minute or more), top channels and your most played videos. Only time a video is actually *playing* counts, written every 15 s to a `watch` table — one row per day and video with just the ids and the seconds, so nothing in it expires; titles come from your history. Off with *Count watch time* (and while history is off); *Clear stats* in Settings → History & privacy. Chart colour: `--viz-1` per theme in `tokens.css`, checked with a palette validator against each theme's surface.
+- **Phones:** the mini player works like YouTube's — **tap** it (or swipe it **up**) for the big player, swipe it **down** to close it; a sideways drag still moves it. The side panel (queue, recent, search results, chapters, notes) is a **bottom sheet**: *Queue* in the bottom bar opens it, drag its handle down, tap outside, `Esc` or Back closes it.
 - **Paste to play:** the right half of the top box takes one or many links (YouTube, youtu.be, Shorts, embed, live, music, bare ids, `?t=` start times). Nothing playing → the first link plays, the rest queue. Something playing → links join the queue. `Shift+Enter` forces play now. Pasting a link into the search half plays it instead of searching.
-- **Queue:** drag to reorder (mouse, touch, keyboard), red delete with **Undo**, **+** opens a small paste box inside the panel, **Autoplay next** and **Loop queue** toggles (loop puts played videos back at the end), shuffle, repeat this video.
-- **One player for the whole app:** Settings opens in the right panel. History is a full page in the main area, but the player is only hidden (never unmounted) while it is open, so the video never stops when you look around.
+- **Playlists:** paste a `youtube.com/playlist?list=…` link and its videos join the queue (as many as fit — the queue holds 50; YouTube hands an embedded player up to ~200). No backend or API key needed: a hidden, muted YouTube player reads the list and is removed again. Private lists, *Watch later* and *Liked videos* can't be read.
+- **Play next (default):** anything you add — a pasted link, the **+** on Recent / History / search — plays right after the current video, in the order you added it (like a music app's *Play next*). Settings → Playback → *Adding to the queue* switches to *Add to end*. A drag or shuffle resets the "play next" group to your own order.
+- **Paste or drop a link anywhere:** `Ctrl/Cmd + V` anywhere outside a text box, or drag a link (from the address bar, another tab, a chat) and drop it on the app. It plays when nothing is playing, otherwise it joins the queue (as above).
+- **Ends at:** under the video, a small pill shows when it will finish ("Ends at 9:42 PM · 12:05 left") — at the current speed (1.5× ends sooner), after seeks, and moving on with the clock while paused. Not for live streams.
+- **Full-screen progress line:** in full screen (`F`) a 2 px hairline along the bottom edge shows how far the video is; it never catches the mouse.
+- **Backup & restore** (Settings → Backup & restore): download one JSON file with your history, queue, settings, playlists, notes and watch time (every table). Restore it here or in another browser: *Merge* keeps what's here and adds what's new (no repeats in the queue or notes, latest play wins in history, the larger count wins in stats), *Replace everything* clears this device first.
+- **Queue:** drag to reorder (mouse, touch, keyboard), red delete with **Undo**, **+** opens a small paste box inside the panel, **Loop queue** toggle, **Shuffle** with **Undo**, repeat this video. *Next* always follows the order on screen — also after a shuffle or drag while a video plays. Autoplay next lives in Settings → Playback (and `A`).
+- **One player for the whole app:** Library, Browse and Settings are full pages; while one is open the video keeps playing in a floating, draggable mini player (the iframe is never moved or reloaded).
 - **Background play** (Settings → Playback → *Keep playing in background*, on by default): the next video starts even when the tab is hidden or the window is minimised. The advance runs straight from the player's "ended" event (no timers, which hidden tabs throttle), and a small safety net presses play once if the browser leaves the new video unstarted, and again when you come back to the tab. Turn it off to get the calm behaviour: the queue waits until the tab is visible and the player is on screen.
 - **Recent (panel tab):** the last 20 played videos — play again, add to queue, remove with Undo, and "See full history".
-- **History page:** grouped Today / Yesterday / This week / Earlier, search box, Clear all with Undo, play again, add to queue, remove with Undo. A slim "Now playing" bar keeps the hidden player in reach. Kept 30 days.
+- **Library** (`H`, rail / bottom bar): one page with three tabs — **History** (grouped Today / Yesterday / This week / Earlier, search, stats, Clear all with Undo, play again, add to queue, save to playlist, remove with Undo) **Playlists** and **Notes**. A slim mini player keeps the video in reach. Kept until you delete it.
+- **Playlists (your own):** like YouTube's — a **Save** button under the video (`Shift + S`, also on History, search, Browse and queue rows) opens *Save to…*: every playlist with a tick when the video is in it (click to add / take it out right away) and *New playlist*. The Playlists tab shows them as cards; a playlist page has *Play all*, *Shuffle*, *Add to queue*, rename, delete (with Undo), drag to reorder, remove videos, and "play from here" on any video. *Play all* plays the first video and puts the rest right after it in the queue (the queue holds 50). Save the whole queue as a playlist from the queue header. Up to 200 playlists × 500 videos, stored in IndexedDB (`playlists`, `playlistItems`); their YouTube details are refreshed like History's.
+- **Multi-select** in the queue, History and a playlist: the select button (☑) in the list header, then click rows (Shift + click for a range, `Ctrl/Cmd + A` for all, `Esc` or *Done* to leave). Actions on the selection: play, add to queue, save to playlist, remove — removing has Undo.
+- **Mini player + Browse** (`I`, or the mini-player button under the video): the video shrinks to the floating mini player and *Browse* takes the whole space — up next in your queue, *Jump back in* (recent) and your playlists as big cards. `I` again (or *Big player*, the mini player's expand button, `Esc`) brings the big player back. Suggestions will show here too.
 - **Search:** submit-only (protects the API quota), results in the right panel, Load more, recent searches, calm "resting for today" card when the quota is used up.
-- **Resume:** reopening the app cues the last video where you left off.
-- **Themes:** Dark (default), Light, Dim, System — from the Calmplay Design System tokens.
-- **Focus mode** (`F`), **keyboard shortcuts** (`?` shows the list), toasts that never cover the player, offline banner, update prompt, install button, share target (Android/desktop installed app).
+- **Resume:** reopening the app carries on with the last video where you left off (Settings → Playback → *Continue playing on reload*; off = it's only cued). Saved in `localStorage` (`calmplay-resume`).
+- **Captions** (`C`, the CC button, or Settings → Playback): on for every video that has them, in your language when there is one. Video *quality* can't be set from an app any more — YouTube ignores it for embedded players and picks it from the player size and network (full screen `F` usually gets the best).
+- **Sleep timer** (moon button next to Repeat): pause after 15 / 30 / 45 / 60 minutes, or at the end of this video. The button shows the time left.
+- **Lock screen & media keys** (Media Session): title, channel and thumbnail on the phone's lock screen / notification and the browser's media hub; play / pause, previous / next and ±10 s from there, and from the keyboard's media keys.
+- **Themes:** Dark (default), Light, Dim, Aurora (calm paper canvas), Paper (soft dot grid).
+- **Cinema mode** (`T`, the film button in the top bar): the app becomes a dark theatre — a soft glow from the video's picture behind it (like YouTube's ambient mode), vignette and faint film grain, the lights dim in. A slim *Now showing* bar on top and cinema controls under the video (seek line, time, previous / play / next, *Ends at*, captions, full screen); both fade with the cursor when the mouse rests. Nothing is drawn over the video. `T` or `Esc` leaves; `F` is still true full screen.
+- **Keyboard shortcuts** (`?` shows the list; on the History and Settings pages ↑ ↓ scroll, and Space presses a control you reached with Tab), toasts that never cover the player, offline banner, update prompt, install button, share target (Android/desktop installed app).
+
+## Data on this device
+
+Everything is stored in the browser — no account, no server copy:
+
+| What | Where | How long |
+|---|---|---|
+| Queue (max 50) | IndexedDB (`queue`) | until you remove it |
+| History (one row per video, play count) | IndexedDB (`history`) | until you delete it |
+| Settings | IndexedDB (`settings`) | until *Delete all data* |
+| Your playlists | IndexedDB (`playlists`, `playlistItems`) | until you delete them |
+| Your notes (moment, topic, text) | IndexedDB (`notes`) | until you delete them |
+| Watch time for Stats (day, video id, channel id, seconds) | IndexedDB (`watch`) | until *Clear stats* |
+| Recent searches | IndexedDB (`searches`) | 30 days |
+| Backup file (only when you make one) | your Downloads folder | yours to keep |
+| Continue-where-you-left-off, mini player position, theme | `localStorage` | until *Delete all data* |
+| App files (offline shell) | Cache Storage (service worker) | until the next app version |
+
+- The app asks the browser to **protect** this storage (`navigator.storage.persist()`), so it isn't cleared when the disk runs low. Settings → History & privacy shows the size and whether it's protected (installed apps are usually protected straight away).
+- **YouTube details expire, your data doesn't.** YouTube's developer policy allows keeping titles, channel names and thumbnails for 30 days unless refreshed, so rows older than 25 days get fresh details from `/videos` a few times a day (`lib/freshness.js`). A video removed from YouTube stays in your list as "YouTube video" (not playable). If refreshing isn't possible for 30 days (offline), the row stays but shows "YouTube video" until it can be refreshed.
+- Videos themselves are **never stored**: they stream from YouTube inside its player, so playing needs a connection (see YouTube's policy on offline playback).
 
 ## Keyboard shortcuts
 
-`Space` / `K` play/pause · `↑`/`↓` volume · `M` mute · `←`/`→` 5 s back/forward (Space and the arrows work wherever the focus is — even right after clicking inside the video — except while typing) · `0`–`9` jump to 0–90% · `Shift + →/↑` faster · `Shift + ←/↓` slower · `F` full screen · `N` next · `P` previous · `R` repeat · `S` shuffle · `A` autoplay · `C` copy link · `T` focus mode · `/` search · `L` paste link · `H` history · `,` settings · `]` panel · `Esc` leave full screen / focus / page · `?` help
+`Space` / `K` play/pause · `↑`/`↓` volume · `M` mute · `←`/`→` 5 s back/forward (Space and the arrows work wherever the focus is — even right after clicking inside the video — except while typing) · `0`–`9` jump to 0–90% · `Shift + →/↑` faster · `Shift + ←/↓` slower · `F` full screen · `N` next · `Shift + N` notes · `P` previous · `R` repeat · `S` shuffle · `A` autoplay · `C` captions on/off (remembered for every video) · `Shift + C` copy link · `T` cinema mode · `/` search · `L` paste link · `Ctrl/Cmd + V` (outside a text box) add a link · `H` library · `G` stats · `I` mini player + Browse · `O` chapters · `Shift + S` save to playlist · `,` settings · `]` panel · `Esc` leave full screen / cinema / page · `?` help
 
 ## Folder map
 
@@ -79,8 +118,8 @@ Base URL: `VITE_API_BASE_URL` (default `/api/v1`). JSON only. Errors: `{ "error"
 | `GET /videos?ids=a,b,c` (≤ 50) | `{ items: Video[], notFound: string[] }` |
 | `GET /videos/:id` | `Video` |
 | `GET /search?q=&pageToken=&regionCode=&safeSearch=` | `{ items: VideoSummary[], nextPageToken: string \| null }` |
-| `GET /videos/:id/suggestions?regionCode=` | `{ groups: [{ id, title, items: VideoSummary[] }] }` |
-| `GET /trending?regionCode=` | `{ items: VideoSummary[] }` |
+| `GET /videos/:id/suggestions?regionCode=` | `{ groups: [{ id, title, items: VideoSummary[] }] }` — planned, the app doesn't call it yet |
+| `GET /trending?regionCode=` | `{ items: VideoSummary[] }` — not called while suggestions are off (`FEATURES.suggestions` in `src/config/app.js`) |
 | `GET /health` | `{ ok: true }` |
 
 `VideoSummary = { id, title, channelId, channelTitle, thumbnailUrl, durationSec, publishedAt, liveStatus: 'none'|'live'|'upcoming', embeddable, madeForKids }`

@@ -7,24 +7,27 @@ import { useQueue } from '@/features/queue/useQueue';
 import { useSetting } from '@/features/settings/settingsRepo';
 import { useUi } from '@/features/ui/UiProvider';
 import { dayGroup, formatWhen } from '@/lib/format';
-import { RETENTION_DAYS } from '@/config/app';
 import EmptyState, { RowSkeletons } from '@/components/ui/EmptyState';
-import { SearchIcon, HistoryIcon, BackIcon, DeleteIcon, CloseIcon } from '@/components/icons';
+import { useSelection, rowSelection } from '@/features/selection/useSelection';
+import SelectionBar, { SelectButton } from '@/features/selection/SelectionBar';
+import { usePlaylistActions } from '@/features/playlists/usePlaylists';
+import { SearchIcon, HistoryIcon, DeleteIcon, CloseIcon, PlayIcon, PlusIcon, BookmarkIcon } from '@/components/icons';
 
 const ORDER = ['Today', 'Yesterday', 'This week', 'Earlier'];
 const WEEK_MS = 7 * 86_400_000;
 
 /**
- * Full History page in the main area (the video keeps playing in the floating mini player).
+ * The History tab of the Library page (the video keeps playing in the floating mini player).
  * Layout follows the space of the middle column (container queries on <main>, "stage"):
  *   wide  — the list on the left, a sticky tools column on the right (search, stats, controls)
  *   narrow — tools on top, list below
  */
-export default function HistoryPage() {
-  const { rows, loading, remove, clear } = useHistory();
+export default function HistoryPanel() {
+  const { rows, loading, remove, removeMany, clear } = useHistory();
   const { current, status, playNow } = usePlayer();
   const { add } = useQueue();
-  const { closePage } = useUi();
+  const { openSave } = useUi();
+  const { playVideos, queueVideos } = usePlaylistActions();
   const [enabled, setEnabled] = useSetting('historyEnabled');
   const [filter, setFilter] = useState('');
 
@@ -56,19 +59,12 @@ export default function HistoryPage() {
   }, [rows]);
 
   const playing = status === 'playing';
+  const shownIds = useMemo(() => groups.flatMap((g) => g.items.map((r) => r.videoId)), [groups]);
+  const sel = useSelection(shownIds);
+  const picked = () => shownIds.filter((id) => sel.isSelected(id)).map((id) => historyRowToVideo(rows.find((r) => r.videoId === id)));
+  const done = (fn) => async () => { const v = picked(); sel.stop(); await fn(v); };
 
   return (
-    <section aria-labelledby="history-title" className="page-in mx-auto flex w-full max-w-[1200px] flex-col gap-5">
-      <header className="flex items-center gap-3">
-        <button type="button" className="ib ib-ghost" onClick={closePage} aria-label="Back to player" title="Back to player  Esc">
-          <BackIcon size={18} />
-        </button>
-        <div className="min-w-0">
-          <h1 id="history-title" className="m-0 text-xl font-bold leading-tight tracking-[-0.01em] @xl/stage:text-2xl">History</h1>
-          <p className="m-0 text-[13px] text-ink-muted">Everything you played on this device in the last {RETENTION_DAYS} days</p>
-        </div>
-      </header>
-
       <div className="grid gap-5 @4xl/stage:grid-cols-[minmax(0,1fr)_300px] @4xl/stage:items-start @4xl/stage:gap-6">
         {/*
           ---------- tools ----------
@@ -122,7 +118,7 @@ export default function HistoryPage() {
             >
               <span className="min-w-0">
                 <span className="block text-[13px] font-semibold text-ink">Save watch history</span>
-                <span className="block text-xs text-ink-muted">{enabled ? `Kept for ${RETENTION_DAYS} days on this device` : 'Paused — new videos are not saved'}</span>
+                <span className="block text-xs text-ink-muted">{enabled ? 'Kept on this device until you delete it' : 'Paused — new videos are not saved'}</span>
               </span>
               <span className="switch"><span /></span>
             </button>
@@ -136,19 +132,40 @@ export default function HistoryPage() {
 
         {/* ---------- the list ---------- */}
         <div className="order-2 flex min-w-0 flex-col gap-5 @4xl/stage:col-start-1 @4xl/stage:row-start-1">
+          {shownIds.length ? (
+            sel.selecting ? (
+              <div className="sticky top-0 z-2 -mb-2 bg-bg/95 py-1 backdrop-blur-sm">
+                <SelectionBar
+                  sel={sel}
+                  total={shownIds.length}
+                  actions={[
+                    { label: 'Play selected', Icon: PlayIcon, onClick: done((v) => playVideos(v)) },
+                    { label: 'Add to queue', Icon: PlusIcon, onClick: done(queueVideos) },
+                    { label: 'Save to playlist', Icon: BookmarkIcon, onClick: done(openSave) },
+                    { label: 'Remove from history', Icon: DeleteIcon, danger: true, onClick: done((v) => removeMany(v.map((x) => x.id))) },
+                  ]}
+                />
+              </div>
+            ) : (
+              <div className="-mb-3 flex items-center justify-between gap-2 px-1">
+                <span className="text-xs text-ink-muted">{shownIds.length} video{shownIds.length === 1 ? '' : 's'}{filter ? ' found' : ''}</span>
+                <SelectButton sel={sel} />
+              </div>
+            )
+          ) : null}
           {loading ? <RowSkeletons count={6} /> : groups.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-line-strong">
               <EmptyState
                 icon={HistoryIcon}
                 title={filter ? 'Nothing matches' : 'Nothing played yet'}
-                hint={filter ? 'Try another word.' : `Videos you watch show up here for ${RETENTION_DAYS} days.`}
+                hint={filter ? 'Try another word.' : 'Videos you watch show up here and stay until you delete them.'}
               />
             </div>
           ) : groups.map((g) => (
             <section key={g.label} aria-labelledby={`history-${g.label}`} className="flex flex-col gap-1">
               <h2
                 id={`history-${g.label}`}
-                className="sticky top-0 z-[1] -mx-1 m-0 flex items-baseline gap-2 bg-bg/95 px-1 py-2 text-sm font-bold backdrop-blur-sm"
+                className="sticky top-0 z-1 -mx-1 m-0 flex items-baseline gap-2 bg-bg/95 px-1 py-2 text-sm font-bold backdrop-blur-sm"
               >
                 {g.label}
                 <span className="text-xs font-semibold text-ink-muted">{g.items.length}</span>
@@ -162,14 +179,15 @@ export default function HistoryPage() {
                   playing={playing}
                   onPlay={playNow}
                   onAdd={(video) => add([video])}
+                  onSave={(video) => openSave([video])}
                   onRemove={remove}
+                  selection={rowSelection(sel, r.videoId)}
                 />
               ))}
             </section>
           ))}
         </div>
       </div>
-    </section>
   );
 }
 

@@ -11,13 +11,19 @@ export function useHistory() {
     notify.info('Removed from history', { action: { label: 'Undo', onClick: () => historyRepo.restore(removed) }, id: 'h-removed' });
   }, []);
 
+  const removeMany = useCallback(async (videoIds) => {
+    const removed = await historyRepo.removeMany(videoIds);
+    if (!removed.length) return;
+    notify.info(`Removed ${removed.length} video${removed.length === 1 ? '' : 's'} from history`, { action: { label: 'Undo', onClick: () => historyRepo.restore(removed) }, id: 'h-removed' });
+  }, []);
+
   const clear = useCallback(async () => {
     const removed = await historyRepo.clear();
     if (!removed.length) return;
     notify.info('History cleared', { action: { label: 'Undo', onClick: () => historyRepo.restore(removed) }, id: 'h-cleared' });
   }, []);
 
-  return { rows: rows ?? [], loading: rows === null, remove, clear };
+  return { rows: rows ?? [], loading: rows === null, remove, removeMany, clear };
 }
 
 /** Videos played since the start of this month, for the profile tooltip. */

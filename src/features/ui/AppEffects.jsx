@@ -1,10 +1,13 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSettings } from '@/features/settings/settingsRepo';
 import { useAddLinks } from '@/features/link-input/useAddLinks';
-import { pruneExpiredData } from '@/lib/db';
+import { db, pruneExpiredData, protectStorage } from '@/lib/db';
+import { refreshStaleDetails } from '@/lib/freshness';
 import { PRUNE_EVERY_MS, THEME_STORAGE_KEY } from '@/config/app';
 import { notify } from '@/lib/notify';
 import { SHARED_TEXT } from '@/features/ui/shareTarget';
+import { looksLikeLink } from '@/lib/youtubeUrl';
+import { LinkIcon } from '@/components/icons';
 
 /** Applies the theme and motion setting to <html>. */
 export function ThemeSync() {
@@ -31,14 +34,45 @@ export function ThemeSync() {
   return null;
 }
 
-/** Deletes data older than 30 days: at start, every 6 hours, and when the tab comes back. */
-export function RetentionPruner() {
+/** Leftovers of older versions in the settings table. */
+async function cleanUpOldSettings() {
+  try {
+    const name = await db.settings.get('displayName');
+    if (name?.value === 'Crockcroch') await db.settings.delete('displayName'); // old default name
+    await db.settings.delete('leftRail');                                       // setting removed
+  } catch { /* database unavailable */ }
+}
+
+/**
+ * Keeps the data on this device healthy — history and the queue are kept until you delete them:
+ *  · asks the browser to protect Calmplay's storage from automatic clean-up (once);
+ *  · drops recent searches older than 30 days;
+ *  · refreshes YouTube details older than 25 days (lib/freshness.js).
+ * At start, every 6 hours, when the tab comes back and when the connection returns.
+ */
+export function DataUpkeep() {
   useEffect(() => {
-    pruneExpiredData();
-    const id = setInterval(pruneExpiredData, PRUNE_EVERY_MS);
-    const onVis = () => { if (document.visibilityState === 'visible') pruneExpiredData(); };
+    let running = false;
+    const run = async () => {
+      if (running) return;
+      running = true;
+      try {
+        await pruneExpiredData();
+        if (navigator.onLine !== false) await refreshStaleDetails();
+      } catch { /* try again next time */ } finally { running = false; }
+    };
+    protectStorage();
+    cleanUpOldSettings();
+    run();
+    const id = setInterval(run, PRUNE_EVERY_MS);
+    const onVis = () => { if (document.visibilityState === 'visible') run(); };
     document.addEventListener('visibilitychange', onVis);
-    return () => { clearInterval(id); document.removeEventListener('visibilitychange', onVis); };
+    window.addEventListener('online', run);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('online', run);
+    };
   }, []);
   return null;
 }
@@ -57,3 +91,102 @@ export function ShareHandler() {
   }, [addLinks]);
   return null;
 }
+
+/** Typing somewhere: a paste there is meant for that box, not for the queue. */
+function isEditable(el) {
+  if (!el || el === document.body) return false;
+  if (el.isContentEditable) return true;
+  const tag = el.tagName;
+  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (tag !== 'INPUT') return false;
+  return !['button', 'checkbox', 'radio', 'range', 'submit', 'reset', 'file', 'color'].includes(el.type);
+}
+
+/** The text a drag carries: a dragged link gives text/uri-list, selected text gives text/plain. */
+function draggedText(dt) {
+  const uris = (dt.getData('text/uri-list') || '').split(/\r?\n/).filter((l) => l && !l.startsWith('#'));
+  return uris.length ? uris.join('\n') : dt.getData('text/plain') || '';
+}
+
+const carriesText = (dt) => !!dt && [...(dt.types || [])].some((t) => t === 'text/uri-list' || t === 'text/plain');
+
+/**
+ * YouTube links from anywhere:
+ *  · Ctrl/Cmd + V anywhere in the app (outside a text box) — plays it, or adds it to the queue
+ *    while something plays (same as pasting in the top bar);
+ *  · drag a link (from the address bar, another tab, a chat…) and drop it anywhere on the app.
+ */
+export function LinkCatcher() {
+  const addLinks = useAddLinks();
+  const [dragging, setDragging] = useState(false);
+
+  useEffect(() => {
+    const take = (text) => {
+      addLinks(text, 'auto').then((r) => {
+        if (!r.ok && r.message) notify.info(r.message, { id: 'link-catch' });
+      });
+    };
+
+    const onPaste = (e) => {
+      if (e.defaultPrevented || isEditable(e.target) || isEditable(document.activeElement)) return;
+      const text = e.clipboardData?.getData('text') || '';
+      if (!text.trim()) return;
+      e.preventDefault();
+      if (looksLikeLink(text)) take(text);
+      else notify.info("That doesn't look like a YouTube link", { id: 'link-catch' });
+    };
+
+    // Drags that start inside the app (a thumbnail, a link) are not "links to add".
+    let inside = false;
+    let hideTimer = 0;
+    const onDragStart = () => { inside = true; };
+    const onDragEnd = () => { inside = false; };
+    const onDragOver = (e) => {
+      if (inside || !carriesText(e.dataTransfer)) return;
+      e.preventDefault(); // allows the drop
+      e.dataTransfer.dropEffect = 'copy';
+      setDragging(true);
+      // No reliable "drag left the window" event: hide when dragover stops coming.
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => setDragging(false), 160);
+    };
+    const onDrop = (e) => {
+      if (inside || !carriesText(e.dataTransfer)) return;
+      e.preventDefault();
+      clearTimeout(hideTimer);
+      setDragging(false);
+      const text = draggedText(e.dataTransfer);
+      if (looksLikeLink(text)) take(text);
+      else notify.info("That doesn't look like a YouTube link", { id: 'link-catch' });
+    };
+
+    document.addEventListener('paste', onPaste);
+    document.addEventListener('dragstart', onDragStart);
+    document.addEventListener('dragend', onDragEnd);
+    document.addEventListener('dragover', onDragOver);
+    document.addEventListener('drop', onDrop);
+    return () => {
+      clearTimeout(hideTimer);
+      document.removeEventListener('paste', onPaste);
+      document.removeEventListener('dragstart', onDragStart);
+      document.removeEventListener('dragend', onDragEnd);
+      document.removeEventListener('dragover', onDragOver);
+      document.removeEventListener('drop', onDrop);
+    };
+  }, [addLinks]);
+
+  if (!dragging) return null;
+  // Covers the video too, so a drop over the YouTube frame still reaches the app.
+  return (
+    <div className="drop-veil" aria-hidden="true">
+      <div className="drop-card">
+        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary-soft text-primary-soft-ink"><LinkIcon size={24} /></span>
+        <div className="text-base font-bold text-ink">Drop to add</div>
+        <div className="text-[13px] text-ink-muted">YouTube video or playlist links</div>
+      </div>
+    </div>
+  );
+}
+
+// The watch-time log behind Stats (features/stats/watchLog.js).
+export { WatchLogger } from '@/features/stats/watchLog';

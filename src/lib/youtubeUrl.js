@@ -27,15 +27,28 @@ export function parseYouTubeInput(raw) {
   return { videoId: id, startSeconds: parseTime(url.searchParams.get('t') ?? url.searchParams.get('start')) };
 }
 
-export function isPlaylistOnly(raw) {
+const LIST_RE = /^[A-Za-z0-9_-]{2,64}$/;
+
+/**
+ * A playlist link (youtube.com/playlist?list=…) → its id. A watch link that also carries
+ * &list= is a VIDEO link (that video plays), not a playlist.
+ * @returns {string | null}
+ */
+export function parsePlaylistId(raw) {
   const url = toUrl(String(raw ?? '').trim());
-  if (!url || !HOSTS.has(url.hostname.toLowerCase())) return false;
-  return url.pathname === '/playlist';
+  if (!url || !HOSTS.has(url.hostname.toLowerCase()) || url.pathname !== '/playlist') return null;
+  const list = url.searchParams.get('list');
+  return list && LIST_RE.test(list) ? list : null;
+}
+
+export function isPlaylistOnly(raw) {
+  return parsePlaylistId(raw) != null;
 }
 
 /** Does this text look like it contains at least one link? (used to redirect the search box) */
 export function looksLikeLink(text) {
-  return extractVideos(text).items.length > 0;
+  const r = extractVideos(text);
+  return r.items.length > 0 || r.playlistIds.length > 0;
 }
 
 function toUrl(text) {
@@ -56,29 +69,31 @@ export function parseTime(v) {
 
 /**
  * Splits pasted text on whitespace / commas, de-duplicates, and caps the number of links.
- * @returns {{ items: {videoId:string,startSeconds:number}[], invalid: number, playlists: number, truncated: boolean }}
+ * Playlist links are collected separately (their videos are looked up later).
+ * @returns {{ items: {videoId:string,startSeconds:number}[], invalid: number, playlists: number, playlistIds: string[], truncated: boolean }}
  */
 export function extractVideos(text) {
   const tokens = String(text ?? '').split(/[\s,]+/).filter(Boolean);
   const seen = new Set();
   const items = [];
+  const playlistIds = [];
   let invalid = 0;
-  let playlists = 0;
   for (const token of tokens) {
     const parsed = parseYouTubeInput(token);
+    const listId = parsed ? null : parsePlaylistId(token);
     if (parsed) {
       if (!seen.has(parsed.videoId)) {
         seen.add(parsed.videoId);
         items.push(parsed);
       }
-    } else if (isPlaylistOnly(token)) {
-      playlists += 1;
+    } else if (listId) {
+      if (!playlistIds.includes(listId)) playlistIds.push(listId);
     } else {
       invalid += 1;
     }
   }
   const truncated = items.length > MAX_LINKS_PER_PASTE;
-  return { items: items.slice(0, MAX_LINKS_PER_PASTE), invalid, playlists, truncated };
+  return { items: items.slice(0, MAX_LINKS_PER_PASTE), invalid, playlists: playlistIds.length, playlistIds, truncated };
 }
 
 export function watchUrl(videoId, startSeconds = 0) {
