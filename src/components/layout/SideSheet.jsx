@@ -50,26 +50,56 @@ export default function SideSheet({ hiddenOnDesktop, children }) {
   }, [sheetOpen, setSheetOpen]);
 
   // ---- following the finger / mouse ----
-  const follow = (dy) => {
+  // At most one style write per frame (the newest position wins): smooth even when the phone is busy.
+  const frame = useRef({ busy: false, dy: null });
+  const paint = (dy) => {
     const sheet = sheetRef.current;
     if (!sheet) return;
     sheet.dataset.dragging = 'true';
+    sheet.style.willChange = 'transform';
     sheet.style.transform = `translateY(${dy}px)`;
     const scrim = scrimRef.current;
     if (scrim) {
       scrim.style.transition = 'none';
-      scrim.style.opacity = String(Math.max(0, 1 - dy / (sheet.offsetHeight || 1)));
+      scrim.style.opacity = String(Math.min(1, Math.max(0, 1 - dy / (sheet.offsetHeight || 1))));
     }
   };
-  /** Let go: close when pulled far or flicked, otherwise glide back. Both animate from where it is. */
+  const follow = (dy) => {
+    const f = frame.current;
+    if (f.busy) { f.dy = dy; return; }
+    paint(dy);
+    f.busy = true;
+    f.dy = null;
+    requestAnimationFrame(() => {
+      f.busy = false;
+      if (f.dy != null && sheetRef.current?.dataset.dragging) paint(f.dy);
+      f.dy = null;
+    });
+  };
+  /**
+   * Let go: close when pulled far or flicked, otherwise glide back — both from where the finger
+   * left it, and a fast flick finishes faster (it keeps the finger's speed).
+   */
   const release = (dy, speed) => {
     const sheet = sheetRef.current;
     if (!sheet) return;
+    frame.current.dy = null;
+    const closing = dy > SHEET.closePx || speed > SHEET.closeSpeed;
+    const left = closing ? Math.max(0, sheet.offsetHeight - dy) : dy;
+    const ms = Math.round(Math.min(320, Math.max(140, left / Math.max(Math.abs(speed), 1.1))));
+    const ease = 'cubic-bezier(.2,.8,.2,1)';
+    // Closing: the transform first, "hidden" only when it's out of sight (as the stylesheet does).
+    sheet.style.transition = closing ? `transform ${ms}ms ${ease}, visibility 0s linear ${ms}ms` : `transform ${ms}ms ${ease}`;
     delete sheet.dataset.dragging;
     sheet.style.transform = '';
     const scrim = scrimRef.current;
-    if (scrim) { scrim.style.transition = ''; scrim.style.opacity = ''; }
-    if (dy > SHEET.closePx || speed > SHEET.closeSpeed) close();
+    if (scrim) { scrim.style.transition = `opacity ${ms}ms ease-out`; scrim.style.opacity = ''; }
+    setTimeout(() => {
+      sheet.style.transition = '';
+      sheet.style.willChange = '';
+      if (scrim) scrim.style.transition = '';
+    }, ms + 40);
+    if (closing) close();
   };
 
   // Touch: on the whole sheet. Native listeners, because a drag must cancel the page's own
@@ -77,37 +107,46 @@ export default function SideSheet({ hiddenOnDesktop, children }) {
   useEffect(() => {
     const sheet = sheetRef.current;
     if (!sheet) return undefined;
-    let t = null; // the touch being followed
+    let t = null;      // the touch that may become a drag
+    let touch = null;  // every touch: where it started, and whether it moved (then it's no tap)
+    let lastEnd = 0;
 
     const onStart = (e) => {
       t = null;
+      const p0 = e.touches[0];
+      touch = { x: p0.clientX, y: p0.clientY, moved: false };
       if (!openRef.current || !isPhone() || e.touches.length !== 1 || e.target.closest?.(NOT_A_SHEET_DRAG)) return;
       moved.current = false;
-      const p = e.touches[0];
       const scroller = scrollerOf(e.target, sheet);
-      t = { x: p.clientX, y: p.clientY, scroller, top: scroller ? scroller.scrollTop : 0, on: false, samples: [] };
+      t = { x: p0.clientX, y: p0.clientY, scroller, top: scroller ? scroller.scrollTop : 0, on: false, samples: [] };
     };
     const onMove = (e) => {
-      if (!t) return;
       const p = e.touches[0];
+      if (touch && !touch.moved && Math.hypot(p.clientX - touch.x, p.clientY - touch.y) > 10) touch.moved = true;
+      if (!t) return;
       const dy = p.clientY - t.y;
       const dx = p.clientX - t.x;
       if (!t.on) {
-        if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) { t = null; return; } // sideways
-        if (dy < -6) { t = null; return; } // scrolling the list up
-        // Down: a drag only when nothing above has to scroll first.
-        if (dy > 6 && (!t.scroller || (t.top <= 0 && t.scroller.scrollTop <= 0))) {
-          t.on = true;
-          t.y = p.clientY; // start from here: no jump of the first few pixels
-          moved.current = true;
-        } else return;
+        // Decided on the very first move, before the browser starts scrolling: once a scroll has
+        // begun, the drag can no longer stop it and the two fight (the sheet "sticks").
+        if (Math.abs(dx) > Math.abs(dy)) { if (Math.abs(dx) > 4) t = null; return; } // sideways
+        if (dy < 0) { t = null; return; } // scrolling the list
+        if (dy === 0) return;
+        if (t.scroller && (t.top > 0 || t.scroller.scrollTop > 0)) { t = null; return; } // the list scrolls back up first
+        t.on = true;
+        t.y = p.clientY; // follow from here: no jump
+        moved.current = true;
+        if (e.cancelable) e.preventDefault();
+        return;
       }
       if (e.cancelable) e.preventDefault(); // no list scroll, no pull-to-refresh
       t.samples.push([p.clientY, e.timeStamp]);
       if (t.samples.length > 5) t.samples.shift();
-      follow(Math.max(0, p.clientY - t.y));
+      const y = p.clientY - t.y;
+      follow(y >= 0 ? y : -Math.min(16, Math.sqrt(-y) * 2)); // above its spot: a little give, then firm
     };
     const onEnd = (e) => {
+      lastEnd = performance.now();
       if (!t?.on) { t = null; return; }
       const last = e.changedTouches[0];
       const dy = Math.max(0, last.clientY - t.y);
@@ -116,16 +155,27 @@ export default function SideSheet({ hiddenOnDesktop, children }) {
       t = null;
       if (e.type === 'touchcancel') release(0, 0); else release(dy, speed);
     };
+    // A finger that moved (a scroll, a drag of the sheet) is never a tap: the browser can still
+    // send a click at its end, and on a queue row that click started another video mid-way.
+    const onClick = (e) => {
+      if (touch?.moved && performance.now() - lastEnd < 800) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      touch = null;
+    };
 
     sheet.addEventListener('touchstart', onStart, { passive: true });
     sheet.addEventListener('touchmove', onMove, { passive: false });
     sheet.addEventListener('touchend', onEnd);
     sheet.addEventListener('touchcancel', onEnd);
+    sheet.addEventListener('click', onClick, true);
     return () => {
       sheet.removeEventListener('touchstart', onStart);
       sheet.removeEventListener('touchmove', onMove);
       sheet.removeEventListener('touchend', onEnd);
       sheet.removeEventListener('touchcancel', onEnd);
+      sheet.removeEventListener('click', onClick, true);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 

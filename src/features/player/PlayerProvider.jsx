@@ -82,7 +82,7 @@ export function PlayerProvider({ children }) {
   const nudgedTokenRef = useRef(null);   // the request we already nudged with playVideo() (once each)
   const pausedEarlyRef = useRef(false);  // paused by the user while it was still loading
   // Player hiccups (e.g. error 5): one quiet retry per video before giving up / moving on.
-  const retryRef = useRef({ videoId: null, count: 0 });
+  const retryRef = useRef({ videoId: null, count: 0, played: false }); // played: it has been on screen, playing
   const lastLoggedIdRef = useRef(null);  // a retry of the same video must not count as a new play
   const speedRef = useRef(1);            // chosen playback speed, kept for the next videos too
   const mutedForAutoplayRef = useRef(false);
@@ -205,7 +205,7 @@ export function PlayerProvider({ children }) {
   const start = useCallback((video, { mode = 'play', auto = false, back = false, queueRow = null, retry = false, quiet = false } = {}) => {
     tokenRef.current += 1;
     const token = tokenRef.current;
-    if (retryRef.current.videoId !== video.id) retryRef.current = { videoId: video.id, count: 0 };
+    if (retryRef.current.videoId !== video.id) retryRef.current = { videoId: video.id, count: 0, played: false };
     queueRowRef.current = queueRow;
     setQueueRowState(queueRow);
     queueRepo.setPlaying(queueRow?.id);
@@ -380,7 +380,10 @@ export function PlayerProvider({ children }) {
     if (!currentRef.current) return;
     // Keep the queue row (loop queue) so "Try again" doesn't lose the place in the loop.
     if (!ytRef.current) { start(currentRef.current, { queueRow: queueRowRef.current }); return; }
-    start({ ...currentRef.current }, { mode: 'play', queueRow: queueRowRef.current });
+    // From where it stopped (a hiccup half-way), not from the start.
+    let at = 0;
+    try { at = Math.floor(ytRef.current.getCurrentTime?.() || 0); } catch { /* not ready */ }
+    start({ ...currentRef.current, startSeconds: at || currentRef.current.startSeconds || 0 }, { mode: 'play', queueRow: queueRowRef.current });
   }, [start]);
 
   const skipAfterError = useCallback((video) => {
@@ -516,6 +519,7 @@ export function PlayerProvider({ children }) {
     if (code === 1) {
       const firstStart = !startedRef.current;
       startedRef.current = true;
+      if (req && retryRef.current.videoId === req.video.id) retryRef.current.played = true;
       // Paused by the user while it was still loading, but YouTube started it anyway.
       if (firstStart && pausedEarlyRef.current && !wantPlayingRef.current) {
         pausedEarlyRef.current = false;
@@ -627,7 +631,11 @@ export function PlayerProvider({ children }) {
     // Still can't play. Move on when the queue should keep going:
     //   a dead video (removed, not embeddable) that started on its own → skip it;
     //   a hiccup that failed twice → skip it if Autoplay next is on.
-    if (video && (info.skip ? req?.auto : settingsRef.current.autoplayNext)) skipAfterError(video);
+    //   never for a hiccup in a video that was already playing: on phones the connection drops
+    //   for a moment, the screen locks… — moving on then "skipped to the next one half-way". It
+    //   stays, with Try again (from where it was).
+    const midway = !info.skip && attempt.videoId === video?.id && attempt.played;
+    if (video && !midway && (info.skip ? req?.auto : settingsRef.current.autoplayNext)) skipAfterError(video);
   };
 
   const playNextRef = useRef(playNext);

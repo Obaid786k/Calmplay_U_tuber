@@ -185,7 +185,18 @@ export function usePlayerControls({ ytRef, readyRef, currentRef, stageRef, speed
         if (document.fullscreenElement) { document.exitFullscreen?.().catch(() => {}); return; }
         const stage = stageRef.current;
         if (!stage || !currentRef.current) return;
-        stage.requestFullscreen?.().catch(() => notify.warning("Couldn't go full screen", { id: 'fullscreen' }));
+        // iPhone Safari has no full screen for page elements, only for the video inside YouTube's player.
+        if (typeof stage.requestFullscreen !== 'function') {
+          notify.info("Full screen isn't available here", { id: 'fullscreen', detail: "Use the full-screen button in the video's own controls." });
+          return;
+        }
+        stage.requestFullscreen()
+          .then(() => {
+            // Phones: turn to landscape like YouTube (Android; ignored where it isn't allowed).
+            // The browser undoes the lock when full screen ends.
+            if (window.matchMedia?.('(pointer: coarse)').matches) screen.orientation?.lock?.('landscape').catch(() => {});
+          })
+          .catch(() => notify.warning("Couldn't go full screen", { id: 'fullscreen' }));
       },
     };
   }, [ytRef, readyRef, currentRef, stageRef, speedRef, mutedForAutoplayRef]);

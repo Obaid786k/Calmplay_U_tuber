@@ -377,6 +377,13 @@ kbd {
 .chapter-chip-dot { width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: var(--secondary); }
 
 /* ---------- Full-screen progress hairline (bottom edge of the video) ---------- */
+/* Phones: the grip under the big video — pull down = mini player, swipe up = full screen (PlayerDock). */
+.player-grip { position: absolute; left: 0; right: 0; bottom: 0; height: 24px; display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.player-grip > span { width: 40px; height: 4px; border-radius: 4px; background: var(--line-strong); transition: width .2s var(--ease), background-color .2s var(--ease); }
+.player-grip:active > span { width: 56px; background: var(--ink-muted); }
+/* Touch screens in full screen: a strip along the top edge — swipe down to leave (PlayerStage). */
+.fs-grip { position: absolute; left: 0; right: 0; top: 0; height: 44px; z-index: 3; display: flex; justify-content: center; padding-top: 6px; touch-action: none; }
+.fs-grip > span { width: 36px; height: 4px; border-radius: 4px; background: rgb(255 255 255 / .35); }
 .fs-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; pointer-events: none; z-index: 2; background: rgba(255, 255, 255, .12); }
 .fs-progress-fill { height: 100%; width: 100%; transform-origin: left center; background: rgba(255, 255, 255, .55); transition: transform .5s linear; }
 

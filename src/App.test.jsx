@@ -390,8 +390,9 @@ describe('playing from the queue (loop off)', () => {
     await until(() => ctx.player.status === 'playing', 'A to play');
     expect(await queueIds()).toEqual([A.id]);
 
-    // A player hiccup (YouTube error 5) must not stop the queue: one quiet retry of the same
-    // video from where it was (not counted as another play), then — if it fails again — move on.
+    // A player hiccup (YouTube error 5): one quiet retry of the same video from where it was (not
+    // counted as another play). If it fails again, a video that was already playing is NOT skipped
+    // half-way (phones: a dropped connection, a locked screen) — it waits with Try again.
     const { historyRepo } = await import('@/features/history/historyRepo');
     await act(async () => { await queueRepo.addMany([B]); });
     const playsBefore = (await historyRepo.all()).find((h) => h.videoId === A.id)?.playCount;
@@ -403,7 +404,16 @@ describe('playing from the queue (loop off)', () => {
     await until(() => ctx.player.status === 'playing', 'A playing again');
     expect((await historyRepo.all()).find((h) => h.videoId === A.id)?.playCount).toBe(playsBefore);
     await act(async () => { yt.state.player.opts.events.onError({ data: 5 }); });
-    await until(() => lastLoaded() === B.id, 'B after A failed twice');
+    await until(() => ctx.player.error?.code === 5, 'an error card: A had been playing');
+    expect(ctx.player.current?.id).toBe(A.id); // not skipped half-way
+    expect(lastLoaded()).toBe(A.id);
+    const loadsAfterFail = yt.state.loadArgs.length;
+    await act(async () => { ctx.player.retry(); });
+    await until(() => yt.state.loadArgs.length === loadsAfterFail + 1, 'Try again');
+    expect(yt.state.loadArgs.at(-1)).toEqual({ videoId: A.id, startSeconds: 42 }); // from where it was
+    await until(() => ctx.player.status === 'playing', 'A playing again after Try again');
+    await ended();
+    await until(() => lastLoaded() === B.id, 'B after A ended');
     await until(() => ctx.player.status === 'playing' && ctx.player.current?.id === B.id, 'B to play');
 
     // The same hiccup in the last seconds (YouTube can't load the final piece after a seek to the
@@ -1552,6 +1562,31 @@ describe('notes, stats and the phone gestures', () => {
     await finger(tabs, 'touchend', 470);
     await until(() => !sheet.hasAttribute('data-open'), 'the sheet closed by the finger');
     expect(sheet.style.transform).toBe('');
+    // a finger that moved is never a tap: the click the browser may still send is dropped
+    // (on a queue row it started another video mid-way); a clean tap still works
+    await click(host.querySelector('nav[data-bottom-nav] button[aria-label^="Queue"]'));
+    await until(() => sheet.hasAttribute('data-open'), 'the sheet open for taps');
+    const recentTab = [...sheet.querySelectorAll('[role="tab"]')].find((b) => b.textContent === 'Recent');
+    const view = () => ctx.ui.panelView;
+    const before = view();
+    const fingerX = async (el, type, x, y) => {
+      const e = new Event(type, { bubbles: true, cancelable: true });
+      const pt = { clientX: x, clientY: y };
+      Object.defineProperty(e, 'touches', { value: type === 'touchend' ? [] : [pt] });
+      Object.defineProperty(e, 'changedTouches', { value: [pt] });
+      await act(async () => { el.dispatchEvent(e); });
+    };
+    await fingerX(recentTab, 'touchstart', 200, 300);
+    await fingerX(recentTab, 'touchmove', 240, 302);
+    await fingerX(recentTab, 'touchend', 240, 302);
+    await click(recentTab);
+    expect(view()).toBe(before);
+    await fingerX(recentTab, 'touchstart', 200, 300);
+    await fingerX(recentTab, 'touchend', 200, 300);
+    await click(recentTab);
+    await until(() => view() === 'recent', 'a clean tap switches to Recent');
+    await key('Escape');
+    await until(() => !sheet.hasAttribute('data-open'), 'closed again');
 
     // ---- phones: the mini player — swipe up = big player, swipe down = close, tap = big player
     const touch = () => host.querySelector('[data-mini-touch]');
@@ -1572,6 +1607,31 @@ describe('notes, stats and the phone gestures', () => {
     await pointer(touch(), 'pointerup', 101, 700);
     await until(() => host.querySelector('[data-player-slot]').dataset.mode === 'parked', 'swiped down: closed');
     expect(ctx.ui.mainView).toBe('stats');
+
+    // ---- phones: the big player's grip — pull down = mini player over the last page, swipe up = full screen
+    await act(async () => { ctx.ui.closePage(); });
+    const grip = () => host.querySelector('[data-player-grip]');
+    await until(() => grip(), 'the grip under the big video');
+    const slot = host.querySelector('[data-player-slot]');
+    await pointer(grip(), 'pointerdown', 200, 300);
+    await pointer(grip(), 'pointermove', 200, 340);
+    expect(slot.style.transform).toMatch(/^translate\(/); // follows the finger
+    await pointer(grip(), 'pointermove', 200, 520);
+    await pointer(grip(), 'pointerup', 200, 520);
+    await until(() => ctx.ui.mainView === 'stats' && slot.dataset.mode === 'mini', 'pulled down: mini player over Stats');
+    expect(slot.style.transform).toBe('');
+    expect(grip()).toBe(null);
+    await pointer(touch(), 'pointerdown', 100, 600);
+    await pointer(touch(), 'pointerup', 100, 600);
+    await until(() => grip(), 'big again');
+    const stage = slot.querySelector('[data-stage]');
+    stage.requestFullscreen = vi.fn(() => Promise.resolve());
+    await pointer(grip(), 'pointerdown', 200, 300);
+    await pointer(grip(), 'pointermove', 200, 250);
+    await pointer(grip(), 'pointermove', 200, 180);
+    await pointer(grip(), 'pointerup', 200, 180);
+    expect(stage.requestFullscreen).toHaveBeenCalledTimes(1);
+    expect(ctx.ui.mainView).toBe('player');
 
     await resizeTo(1280, 800);
     await act(async () => { root.unmount(); });

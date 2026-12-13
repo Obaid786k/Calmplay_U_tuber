@@ -17,6 +17,7 @@ import { DragIcon, PlayIcon, PauseIcon, FocusIcon, CloseIcon } from '@/component
 */
 
 const BIG_CLASS = 'sticky top-0 z-10 -mx-3 flex justify-center bg-bg px-3 pb-1 sm:static sm:mx-0 sm:bg-transparent sm:px-0 sm:pb-0';
+const GRIP_H = 24; // phones: the grip strip under the big video
 const MINI_CLASS = 'fixed z-40 flex flex-col overflow-hidden rounded-[14px] border border-line-strong bg-panel shadow-float';
 
 function readSavedPos() {
@@ -59,10 +60,39 @@ function motionReduced() {
   try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; }
 }
 
+/** Px per ms over the last few moves (a flick), not over the whole drag. */
+function flickSpeed(samples, y) {
+  if (!samples.length) return 0;
+  const [y0, t0] = samples[0];
+  return (y - y0) / Math.max(1, performance.now() - t0);
+}
+
+/** Where the big player's video will be (phones), to grow the mini player towards it. */
+function bigStageGuess(dock) {
+  const main = dock?.parentElement;
+  const header = document.querySelector('header');
+  const cs = main ? getComputedStyle(main) : null;
+  const padL = cs ? parseFloat(cs.paddingLeft) || 0 : 12;
+  const padR = cs ? parseFloat(cs.paddingRight) || 0 : 12;
+  const padT = cs ? parseFloat(cs.paddingTop) || 0 : 12;
+  const width = (main ? main.clientWidth : window.innerWidth) - padL - padR;
+  return { left: padL, top: Math.max(0, header ? header.getBoundingClientRect().bottom : 0) + padT, width };
+}
+
+/** What fades while the big player is pulled down: the rest of the player view. */
+function fadeTargets(dock) {
+  const out = [];
+  for (const n of dock.parentElement?.children ?? []) {
+    if (n === dock) continue;
+    if (getComputedStyle(n).display === 'contents') out.push(...n.children); else out.push(n);
+  }
+  return out;
+}
+
 /** @param {{ onMiniRect?: (rect: {left:number,top:number,width:number,height:number}|null) => void }} props */
 export default function PlayerDock({ onMiniRect }) {
-  const { current, status, stageRef, pause } = usePlayer();
-  const { mainView, miniHidden, showMini, hideMini, closePage, onBeforeMainViewChange } = useUi();
+  const { current, status, stageRef, pause, toggleFullscreen } = usePlayer();
+  const { mainView, miniHidden, showMini, hideMini, closePage, minimizePlayer, focusMode, onBeforeMainViewChange } = useUi();
 
   const loaded = !!current && status !== 'idle' && status !== 'error';
   const mode = mainView === 'player' ? 'big' : loaded && !miniHidden ? 'mini' : 'parked';
@@ -85,16 +115,52 @@ export default function PlayerDock({ onMiniRect }) {
 
   // ---------- drag by the bar (mouse + touch) ----------
   // Desktop: the bar moves the mini player anywhere. Phones, like YouTube: tap it (or the video)
-  // for the big player, swipe up for the big player, swipe down to close it; a sideways drag
-  // still moves it.
+  // for the big player; pull it up and it grows into the big player under the finger; pull it
+  // down to close it; a sideways drag still moves it.
   const drag = useRef(null);
   const livePos = useRef(null);
   const [dragging, setDragging] = useState(false);
-  const [swipe, setSwipe] = useState(0);
+
+  // While a finger moves the player, its look is set straight on the element (no React render per
+  // frame) — that's what keeps it smooth. `gesture` remembers what to undo.
+  const gesture = useRef(null);
+  const styleGesture = ({ origin, tx = 0, ty = 0, s = 1, opacity = 1, fade = null }) => {
+    const el = wrapRef.current;
+    if (!el) return;
+    if (!gesture.current) gesture.current = { faded: [] };
+    el.style.transition = 'none';
+    el.style.transformOrigin = origin ?? '';
+    el.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+    el.style.opacity = opacity === 1 ? '' : String(opacity);
+    if (fade) {
+      const g = gesture.current;
+      if (!g.faded.length) g.faded = fadeTargets(el);
+      g.faded.forEach((n) => { n.style.transition = 'none'; n.style.opacity = String(fade.content); });
+      if (fade.bar != null) { const bar = el.querySelector('[data-mini-bar], [data-player-grip]'); if (bar) bar.style.opacity = String(fade.bar); }
+    }
+  };
+  /** Back to normal: at once (a mode change animates on from where it is) or gliding back. */
+  const clearGesture = ({ glide = false } = {}) => {
+    const el = wrapRef.current;
+    const g = gesture.current;
+    gesture.current = null;
+    if (!el || !g) return;
+    const ms = glide && !motionReduced() ? 220 : 0;
+    const t = ms ? `transform ${ms}ms cubic-bezier(.2,.8,.2,1), opacity ${ms}ms ease-out` : 'none';
+    el.style.transition = t;
+    el.style.transform = '';
+    el.style.opacity = '';
+    g.faded.forEach((n) => { n.style.transition = ms ? `opacity ${ms}ms ease-out` : ''; n.style.opacity = ''; });
+    const bar = el.querySelector('[data-mini-bar], [data-player-grip]');
+    if (bar) bar.style.opacity = '';
+    const done = () => { el.style.transition = ''; el.style.transformOrigin = ''; el.style.zIndex = ''; g.faded.forEach((n) => { n.style.transition = ''; }); };
+    if (ms) setTimeout(done, ms + 30); else done();
+  };
 
   /** Swiped down: slide away, then pause and hide (it comes back when something plays). */
   const dismiss = (from = 0) => {
     const el = wrapRef.current;
+    clearGesture();
     const done = () => { pause(); hideMini(); };
     if (!el || typeof el.animate !== 'function' || motionReduced()) { done(); return; }
     const a = el.animate(
@@ -109,12 +175,25 @@ export default function PlayerDock({ onMiniRect }) {
     if (iframe) iframe.style.pointerEvents = on ? '' : 'none';
   };
 
+  /**
+   * Where the stage has to go, as a transform of the dock: origin at the stage's corner, then
+   * translate + scale so the stage lands on `to` ({ left, top, width }).
+   */
+  const mapping = (to) => {
+    const el = wrapRef.current;
+    const stage = stageRef.current;
+    const W = el.getBoundingClientRect();
+    const S = stage.getBoundingClientRect();
+    return { origin: `${S.left - W.left}px ${S.top - W.top}px`, tx: to.left - S.left, ty: to.top - S.top, s: S.width ? to.width / S.width : 1 };
+  };
+  const at = (m, p) => ({ origin: m.origin, tx: m.tx * p, ty: m.ty * p, s: 1 + (m.s - 1) * p });
+
   const onPointerDown = (e) => {
     if (e.target.closest('button')) return;          // buttons in the bar still click
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    drag.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, t: performance.now(), dx: e.clientX - pos.x, dy: e.clientY - pos.y, axis: phone ? null : 'free' };
+    drag.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, t: performance.now(), dx: e.clientX - pos.x, dy: e.clientY - pos.y, axis: phone ? null : 'free', last: [] };
     livePos.current = pos;
     if (!phone) {
       setIframeHitTest(false);                        // the iframe would swallow pointer moves
@@ -126,13 +205,28 @@ export default function PlayerDock({ onMiniRect }) {
     if (!d || d.id !== e.pointerId) return;
     const my = e.clientY - d.sy;
     if (!d.axis) {
-      // Phones: the first 8px decide — mostly up / down is a swipe, sideways moves it.
+      // Phones: the first 8px decide — mostly up / down follows the finger, sideways moves it.
       if (Math.hypot(e.clientX - d.sx, my) < 8) return;
       d.axis = Math.abs(my) > Math.abs(e.clientX - d.sx) ? 'y' : 'free';
       setIframeHitTest(false);
       setDragging(true);
+      if (d.axis === 'y') {
+        d.up = mapping(bigStageGuess(wrapRef.current));
+        d.upDist = Math.max(40, -d.up.ty);
+      }
     }
-    if (d.axis === 'y') { setSwipe(my); return; }
+    if (d.axis === 'y') {
+      const y = e.clientY - d.sy;
+      d.last.push([y, performance.now()]);
+      if (d.last.length > 5) d.last.shift();
+      if (y < 0) {
+        const p = Math.min(1, -y / d.upDist);           // grows towards the big player
+        styleGesture({ ...at(d.up, p), fade: { content: 1, bar: Math.max(0, 1 - p * 2) } });
+      } else {
+        styleGesture({ ty: y, opacity: Math.max(0.35, 1 - y / 240) }); // slides away
+      }
+      return;
+    }
     const next = clampPos({ x: e.clientX - d.dx, y: e.clientY - d.dy }, size, window.innerWidth, window.innerHeight);
     livePos.current = next;
     setDragPos(next);
@@ -148,12 +242,12 @@ export default function PlayerDock({ onMiniRect }) {
     setIframeHitTest(true);
     setDragging(false);
     if (d.axis === 'y') {
-      const my = e ? e.clientY - d.sy : 0;
-      const speed = my / Math.max(1, performance.now() - d.t);
-      setSwipe(0);
-      if (e?.type !== 'pointerup') return;
-      if (my < -M.swipePx || speed < -M.swipeSpeed) closePage();
-      else if (my > M.swipePx || speed > M.swipeSpeed) dismiss(Math.max(0, my));
+      const y = e ? e.clientY - d.sy : 0;
+      const speed = flickSpeed(d.last, y);
+      if (e?.type !== 'pointerup') { clearGesture({ glide: true }); return; }
+      if (y < 0 && (-y / d.upDist > 0.3 || speed < -M.swipeSpeed)) closePage(); // grows on from here (FLIP)
+      else if (y > M.swipePx || speed > M.swipeSpeed) dismiss(Math.max(0, y));
+      else clearGesture({ glide: true });
       return;
     }
     if (livePos.current) {
@@ -161,6 +255,57 @@ export default function PlayerDock({ onMiniRect }) {
       savePos(livePos.current);
     }
     setDragPos(null);
+  };
+
+  // ---------- phones: the big player's grip (under the video) ----------
+  // The video itself belongs to YouTube (its frame takes every touch), so the finger grabs the
+  // thin grip right under it: pull down → the player shrinks into the mini player under the
+  // finger and the last page shows; swipe up → full screen, like YouTube.
+  const grip = useRef(null);
+  const onGripDown = (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    grip.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, on: false, last: [] };
+  };
+  const onGripMove = (e) => {
+    const g = grip.current;
+    if (!g || g.id !== e.pointerId) return;
+    if (!g.on) {
+      const dy = e.clientY - g.sy;
+      if (Math.abs(dy) < 6 || Math.abs(dy) < Math.abs(e.clientX - g.sx)) return;
+      g.on = true;
+      setIframeHitTest(false);
+      const vw = window.innerWidth;
+      const miniPos = clampPos(savedPos ?? defaultPos(size, vw, window.innerHeight), size, vw, window.innerHeight);
+      g.down = mapping({ left: miniPos.x + 1, top: miniPos.y + 1 + M.barHeight, width: size.w - 2 });
+      g.downDist = Math.max(60, g.down.ty);
+      wrapRef.current.style.zIndex = '41'; // over the page and the bottom bar while it travels
+    }
+    const y = e.clientY - g.sy;
+    g.last.push([y, performance.now()]);
+    if (g.last.length > 5) g.last.shift();
+    if (y >= 0) {
+      const p = Math.min(1, y / g.downDist);
+      styleGesture({ ...at(g.down, p), fade: { content: 1 - p * 0.85, bar: 1 - p } });
+    } else {
+      // Up: a little lift and growth that says "full screen" — it opens when you let go.
+      const p = Math.min(1, -y / (M.swipePx * 2));
+      styleGesture({ ty: y * 0.3, s: 1 + p * 0.04, fade: { content: 1 - p * 0.3, bar: 1 - p } });
+    }
+  };
+  const onGripUp = (e) => {
+    const g = grip.current;
+    if (!g || g.id !== e.pointerId) return;
+    grip.current = null;
+    setIframeHitTest(true);
+    if (!g.on) return;
+    const y = e.clientY - g.sy;
+    const speed = flickSpeed(g.last, y);
+    if (e.type !== 'pointerup') { clearGesture({ glide: true }); return; }
+    if (y > 0 && (y / g.downDist > 0.3 || speed > M.swipeSpeed)) { minimizePlayer(); return; } // shrinks on from here (FLIP)
+    clearGesture({ glide: true });
+    if (y < 0 && (-y > M.swipePx || speed < -M.swipeSpeed)) toggleFullscreen();
   };
 
   // ---------- the mini player comes back when playback (re)starts ----------
@@ -183,8 +328,9 @@ export default function PlayerDock({ onMiniRect }) {
   const fromRect = useRef(null);
   useEffect(() => onBeforeMainViewChange(() => {
     const stage = stageRef.current;
-    fromRect.current = stage ? stage.getBoundingClientRect() : null;
-  }), [onBeforeMainViewChange, stageRef]);
+    fromRect.current = stage ? stage.getBoundingClientRect() : null; // where a finger left it, too
+    clearGesture();
+  }), [onBeforeMainViewChange, stageRef]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const prevMode = useRef(mode);
   useLayoutEffect(() => {
@@ -229,7 +375,7 @@ export default function PlayerDock({ onMiniRect }) {
 
   const floating = mode !== 'big';
   const pointer = { onPointerDown, onPointerMove, onPointerUp: endDrag, onPointerCancel: endDrag };
-  const swipeStyle = swipe ? { transform: `translateY(${swipe}px)`, opacity: swipe > 0 ? Math.max(0.35, 1 - swipe / 240) : 1 } : null;
+  const showGrip = mode === 'big' && phone && loaded && !focusMode;
   return (
     <div
       ref={wrapRef}
@@ -240,11 +386,24 @@ export default function PlayerDock({ onMiniRect }) {
       aria-hidden={mode === 'parked' || undefined}
       inert={mode === 'parked' || undefined}
       className={floating ? `${MINI_CLASS}${mode === 'parked' ? ' invisible pointer-events-none' : ''}` : BIG_CLASS}
-      style={floating ? { left: pos.x, top: pos.y, width: size.w, ...swipeStyle } : undefined}
-      data-swiping={swipe ? 'true' : undefined}
+      style={floating ? { left: pos.x, top: pos.y, width: size.w } : showGrip ? { paddingBottom: GRIP_H } : undefined}
     >
       {mode === 'mini' ? <MiniBar dragging={dragging} phone={phone} {...pointer} /> : null}
       <PlayerStage mini={floating} animateSize={mode === 'big' && sizeAnim} />
+      {showGrip ? (
+        <div
+          data-player-grip
+          className="player-grip"
+          aria-hidden="true"
+          title="Pull down for the mini player, swipe up for full screen"
+          onPointerDown={onGripDown}
+          onPointerMove={onGripMove}
+          onPointerUp={onGripUp}
+          onPointerCancel={onGripUp}
+        >
+          <span />
+        </div>
+      ) : null}
       {/* Phones: the small video is one big touch target (tap / swipe), like YouTube's mini player. */}
       {mode === 'mini' && phone ? (
         <div data-mini-touch aria-hidden="true" className="absolute inset-x-0 bottom-0 touch-none" style={{ top: M.barHeight + 1 }} {...pointer} />

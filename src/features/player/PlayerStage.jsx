@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePlayer } from '@/features/player/PlayerProvider';
 import { usePlaybackClock } from '@/features/player/usePlaybackClock';
 import { WaveIcon } from '@/components/icons';
@@ -42,6 +42,7 @@ export default function PlayerStage({ mini = false, animateSize = false }) {
       </div>
       {cinema ? <CinemaFilmLook /> : null}
       {fullscreen && current ? <FullscreenProgress /> : null}
+      {fullscreen && current && touchScreen() ? <FullscreenGrip stageRef={stageRef} /> : null}
       {current ? <PlayerOsd mini={mini} /> : null}
       {!current ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
@@ -93,6 +94,45 @@ function FullscreenProgress() {
   return (
     <div className="fs-progress" aria-hidden="true">
       <div className="fs-progress-fill" style={{ transform: `scaleX(${fraction})` }} />
+    </div>
+  );
+}
+
+const touchScreen = () => !!window.matchMedia?.('(pointer: coarse)').matches;
+
+/**
+ * Touch screens in full screen, like YouTube: swipe down from the top edge to leave it. The
+ * picture follows the finger a little; Back and YouTube's own button still work too.
+ */
+function FullscreenGrip({ stageRef }) {
+  const g = useRef(null);
+  const picture = () => stageRef.current?.firstElementChild;
+  const move = (y, glide = false) => {
+    const el = picture();
+    if (!el) return;
+    el.style.transition = glide ? 'transform .2s cubic-bezier(.2,.8,.2,1)' : 'none';
+    el.style.transform = y ? `translateY(${y}px) scale(${1 - Math.min(0.08, y / 2000)})` : '';
+  };
+  const onDown = (e) => {
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    g.current = { id: e.pointerId, sy: e.clientY, t: performance.now() };
+  };
+  const onMove = (e) => {
+    if (g.current?.id !== e.pointerId) return;
+    move(Math.max(0, e.clientY - g.current.sy) * 0.5);
+  };
+  const onUp = (e) => {
+    const d = g.current;
+    if (d?.id !== e.pointerId) return;
+    g.current = null;
+    const y = e.clientY - d.sy;
+    const speed = y / Math.max(1, performance.now() - d.t);
+    move(0, true);
+    if (e.type === 'pointerup' && (y > 60 || (y > 16 && speed > 0.6))) document.exitFullscreen?.().catch(() => {});
+  };
+  return (
+    <div className="fs-grip" aria-hidden="true" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+      <span />
     </div>
   );
 }

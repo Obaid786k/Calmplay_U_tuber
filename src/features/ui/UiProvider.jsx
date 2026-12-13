@@ -58,10 +58,12 @@ export function UiProvider({ children }) {
     return () => beforeChange.current.delete(fn);
   }, []);
 
+  const lastPageRef = useRef('library'); // the page under the player when it's pulled down (phones)
   const goTo = useCallback((next) => {
     if (mainViewRef.current === next) return;
     beforeChange.current.forEach((fn) => fn(mainViewRef.current, next));
     mainViewRef.current = next;
+    if (next !== 'player') lastPageRef.current = next;
     setMainViewState(next);
     if (next === 'player') setMiniHidden(false);
   }, []);
@@ -107,6 +109,8 @@ export function UiProvider({ children }) {
   const openSettings = useCallback(() => { goTo('settings'); setFocusMode(false); }, [goTo]);
   const openStats = useCallback(() => { goTo('stats'); setFocusMode(false); }, [goTo]);
   const closePage = useCallback(() => goTo('player'), [goTo]);
+  /** Phones, pulling the big player down: it becomes the mini player over the last page (Library at first). */
+  const minimizePlayer = useCallback(() => { setFocusMode(false); goTo(lastPageRef.current); }, [goTo]);
 
   const setView = useCallback((v) => {
     setViewState(v);
@@ -140,7 +144,7 @@ export function UiProvider({ children }) {
   const showMini = useCallback(() => setMiniHidden(false), []);
 
   const value = useMemo(() => ({
-    mainView, openHistory, openSettings, openStats, closePage, onBeforeMainViewChange,
+    mainView, openHistory, openSettings, openStats, closePage, minimizePlayer, onBeforeMainViewChange,
     libraryTab, setLibraryTab, openLibrary, openPlaylistId, openPlaylist, closePlaylist, toggleBrowse,
     saveVideos, openSave, closeSave, sideTop, chaptersOpen: sideTop === 'chapters', notesOpen: sideTop === 'notes', toggleChapters, toggleNotes,
     sheetOpen, setSheetOpen,
@@ -150,7 +154,7 @@ export function UiProvider({ children }) {
     searchQuery, runSearch, clearSearch: () => { setSearchQuery(''); setView('queue'); },
     addOpen, setAddOpen,
     shortcutsOpen, setShortcutsOpen,
-  }), [mainView, openHistory, openSettings, openStats, closePage, onBeforeMainViewChange,
+  }), [mainView, openHistory, openSettings, openStats, closePage, minimizePlayer, onBeforeMainViewChange,
     libraryTab, openLibrary, openPlaylistId, openPlaylist, closePlaylist, toggleBrowse, saveVideos, openSave, closeSave, sideTop, toggleChapters, toggleNotes, sheetOpen, miniHidden, hideMini, showMini,
     panelView, setView, rightOpen, toggleRight, focusMode, setCinema, toggleFocus, searchQuery, runSearch, addOpen, shortcutsOpen]);
 

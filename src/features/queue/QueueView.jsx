@@ -228,20 +228,36 @@ function useResolveUnresolved(rows) {
   const key = ids.join(',');
   useEffect(() => {
     if (!key) return undefined;
-    const apply = (items) => queueRepo.applyDetails(Object.fromEntries(items.map((v) => [v.id, v])));
+    // Titles arriving one by one are written together (~3 times a second), not one database write
+    // and one re-render of the whole queue per title — that made the queue heavy on phones.
+    let pending = [];
+    let timer = 0;
+    const sent = new Set();
+    const flush = () => {
+      clearTimeout(timer);
+      timer = 0;
+      const items = pending;
+      pending = [];
+      return items.length ? queueRepo.applyDetails(Object.fromEntries(items.map((v) => [v.id, v]))) : null;
+    };
+    const apply = (items) => {
+      for (const v of items) if (!sent.has(v.id)) { sent.add(v.id); pending.push(v); }
+      if (!timer && pending.length) timer = setTimeout(flush, 300);
+    };
     const run = async () => {
       const list = key.split(',').filter((id) => !lookingUp.has(id));
       if (!list.length) return;
       list.forEach((id) => lookingUp.add(id));
       try {
         const res = await fetchVideoDetails(list, { onItems: apply });
-        await apply(res.items); // the API's answer (oEmbed rows are filled in already)
+        apply(res.items); // the API's answer (oEmbed ones are in already)
       } catch { /* still offline; try again on "online" */ } finally {
-        list.forEach((id) => lookingUp.delete(id));
+        try { await flush(); } catch { /* the next look-up tries again */ }
+        list.forEach((id) => lookingUp.delete(id)); // only once written: no second request for them
       }
     };
     run();
     window.addEventListener('online', run);
-    return () => window.removeEventListener('online', run);
+    return () => { window.removeEventListener('online', run); };
   }, [key]);
 }
