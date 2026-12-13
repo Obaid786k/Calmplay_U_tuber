@@ -304,19 +304,22 @@ kbd {
 .theme-card[aria-checked="true"] .theme-check { opacity: 1; transform: none; }
 
 /* ---------- Toasts (sonner, styled to the design system) ----------
-   Compact and quick: a small card in the bottom-right corner that's gone in a blink. */
+   Compact and quick: as wide as their text (no empty space on the right), gone in a blink.
+   A plain message is a pill like the player's (.player-osd): same type size, weight and shape.
+   Only toasts with a button (Undo…) or a warning keep a close button and the card shape. */
 .cp-toast {
-  box-sizing: border-box; width: 300px; max-width: calc(100vw - 32px); margin-left: auto;
-  display: flex; align-items: center; gap: 10px; padding: 7px 6px 7px 9px;
-  border-radius: 12px; background: var(--surface-raised); border: 1px solid var(--line-strong);
+  box-sizing: border-box; width: fit-content; min-width: 0; max-width: min(340px, calc(100vw - 32px)); margin-left: auto;
+  display: flex; align-items: center; gap: 8px; padding: 5px 12px 5px 6px;
+  border-radius: 999px; background: var(--surface-raised); border: 1px solid var(--line-strong);
   box-shadow: var(--shadow-float); color: var(--ink); font-family: var(--font-sans);
 }
-.cp-toast-icon { flex: 0 0 22px; height: 22px; border-radius: 999px; display: flex; align-items: center; justify-content: center; }
+.cp-toast[data-card] { border-radius: 12px; padding: 6px 5px 6px 8px; }
+.cp-toast-icon { flex: 0 0 20px; height: 20px; border-radius: 999px; display: flex; align-items: center; justify-content: center; }
 .cp-toast-success .cp-toast-icon { background: var(--success-soft); color: var(--success); }
 .cp-toast-info .cp-toast-icon { background: var(--primary-soft); color: var(--primary-soft-ink); }
 .cp-toast-warning .cp-toast-icon { background: var(--warning-soft); color: var(--warning); }
 .cp-toast-error .cp-toast-icon { background: var(--danger-soft); color: var(--danger); }
-.cp-toast-title { font-size: 13px; line-height: 18px; font-weight: 600; }
+.cp-toast-title { font-size: 12.5px; line-height: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cp-toast-detail { font-size: 11.5px; line-height: 15px; color: var(--ink-muted); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-toast-action { flex: 0 0 auto; border: 0; background: transparent; color: var(--primary-soft-ink); font-size: 12px; font-weight: 700; padding: 4px 8px; border-radius: 7px; transition: background-color .15s var(--ease); }
 .cp-toast-action:hover { background: var(--primary-soft); }
@@ -377,6 +380,22 @@ kbd {
 .fs-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; pointer-events: none; z-index: 2; background: rgba(255, 255, 255, .12); }
 .fs-progress-fill { height: 100%; width: 100%; transform-origin: left center; background: rgba(255, 255, 255, .55); transition: transform .5s linear; }
 
+/* Speed / volume / mute: a small pill over the picture (normal, cinema, full screen, mini). */
+.player-osd {
+  position: absolute; top: 14px; left: 50%; z-index: 3; pointer-events: none;
+  padding: 4px 11px; border-radius: 999px; white-space: nowrap;
+  font-weight: 600; font-size: 12.5px; line-height: 1.4; font-variant-numeric: tabular-nums; letter-spacing: .01em;
+  color: #fff; background: rgba(12, 12, 14, .62); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .25);
+  opacity: 0; transform: translate(-50%, -4px) scale(.96);
+  transition: opacity .22s ease, transform .22s ease;
+}
+.player-osd[data-on] { opacity: 1; transform: translate(-50%, 0) scale(1); transition-duration: .12s; }
+.player-osd[data-mini] { top: 8px; padding: 2px 8px; font-size: 11px; }
+:fullscreen .player-osd { top: 24px; font-size: 14px; padding: 5px 14px; }
+@media (prefers-reduced-motion: reduce) { .player-osd, .player-osd[data-on] { transform: translate(-50%, 0); } }
+html[data-motion="reduce"] .player-osd, html[data-motion="reduce"] .player-osd[data-on] { transform: translate(-50%, 0); }
+
 /* ---------- Drop a link anywhere ---------- */
 .drop-veil {
   position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 24px;
@@ -402,78 +421,147 @@ html[data-motion="reduce"] *, html[data-motion="reduce"] ::before, html[data-mot
 
 .field input:focus-visible { outline: none; }
 
-/* ---------- Cinema mode (T): the bars fade when the mouse rests (useFocusChrome.js) ----------
-   Only the video and the cinema bars: the info under the player is gone (App.jsx) and the player
-   takes the height. When the mouse rests, the bars fade out and the cursor hides;
-   "armed" first lets the video frame ignore the mouse so a moving mouse still reaches the page. */
+/* ---------- Cinema mode (T): the logo fades when the mouse rests (useFocusChrome.js) ----------
+   Only the video and the logo: the info under the player is gone (App.jsx) and the player
+   takes the height. When the mouse rests, the logo fades out and the cursor hides. */
 .chrome-fade { transition: opacity .35s var(--ease); }
 html[data-chrome="idle"] .chrome-fade { opacity: 0; pointer-events: none; }
 html[data-chrome="idle"], html[data-chrome="idle"] * { cursor: none !important; }
+/* A resting mouse (every view, full screen too): the video frame lets go of it, so YouTube's bar
+   hides; the cursor hides over the video like YouTube's own. The next move gives both back. */
 html[data-chrome] [data-stage] iframe { pointer-events: none; }
-/* Under the player only the cinema controls (64px): reserve = 12 + 76 + 16 − 24 = 16 (main's gap)
-   + 64. Declared twice ([data-focus][data-focus]) so it outranks main:has(.np-desc) and the
-   container-query values. */
-main[data-focus][data-focus] { --np-desc: 0px; --np-sugg: 0px; --np-card: 0px; padding: 4px clamp(12px, 4vw, 64px) 24px; }
-main[data-focus][data-focus] .player-fit { --np-gap: 12px; --np-title: 76px; }
+html[data-chrome] [data-stage] { cursor: none; }
+/* Cinema screen size: almost full screen. The biggest 16:9 picture that fits the window with
+   --cine-mx free on the left and right (where the glow and the room's effects show) and --cine-my
+   above and below. Centred, so the space above and below is always the same. Nothing of ours is
+   drawn on the picture: only the logo, in the room's top-left corner. Declared twice
+   ([data-focus][data-focus]) so it outranks the container-query sizes. */
+html[data-cinema] {
+  --cine-mx: clamp(12px, 3vw, 56px);
+  --cine-my: clamp(8px, 2vh, 20px);
+  --cine-w: min(calc(100vw - 2 * var(--cine-mx)), calc((100vh - 2 * var(--cine-my)) * 16 / 9), 1920px);
+  --cine-w: min(calc(100vw - 2 * var(--cine-mx)), calc((100dvh - 2 * var(--cine-my)) * 16 / 9), 1920px);
+  --cine-h: calc(var(--cine-w) * 9 / 16);
+}
+html[data-cinema], html[data-cinema] body { overflow-x: clip; }
+main[data-focus][data-focus] { flex: 1 1 auto; min-height: 0; padding: 0; gap: 0; justify-content: center; align-items: center; overflow: hidden; }
+main[data-focus][data-focus] .player-fit { width: var(--cine-w); min-width: 0; max-width: none; }
+/* Phones: the dock's sticky strip padding (PlayerDock BIG_CLASS) would push the screen off centre. */
+main[data-focus][data-focus] [data-player-slot][data-mode="big"] { position: static; margin-inline: 0; padding: 0; }
+/* The top row of the room: the logo in the top-left corner, ✕ in the top-right corner — small
+   enough to stay off the picture (the side space is at least ~30px wherever the space above it is
+   thin). The logo's name only where the sides are wide. Both fade with the cursor (.chrome-fade). */
+html[data-cinema] .cinema-top { position: fixed; top: 0; left: 0; right: 0; z-index: 3; pointer-events: none; }
+.cinema-top .cinema-exit { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; pointer-events: auto; }
+/* The logo is the app's own (components/layout/Logo.jsx, small size): same mark, colours and name
+   as in the top bar — cinema mode's dark theme gives it the dark theme's colours. */
+.cinema-logo { position: absolute; top: 4px; left: 4px; display: inline-flex; white-space: nowrap; }
+.cinema-logo-name { display: none; }
+@media (min-width: 64rem) and (min-aspect-ratio: 17 / 9) { .cinema-logo-name { display: inline; } }
 
 /* ---------- Cinema mode (T): a dark theatre around the video (features/player/Cinema.jsx) ----------
-   Layers: black room · a soft glow from the video's picture (blurred, slowly breathing) · vignette
-   · faint film grain. The lights dim in on open; the bars rise in a moment later. Our own colours,
-   not the theme's: a cinema is dark in every theme. Nothing is drawn over the video. */
-html[data-cinema] body { background: #050506; }
-.cinema-backdrop { position: fixed; inset: 0; z-index: 0; overflow: hidden; background: #050506; pointer-events: none; animation: cinema-lights 0.7s ease-out backwards; }
-.cinema-ambient {
-  position: absolute; inset: -12%; background-size: cover; background-position: center;
-  filter: blur(90px) saturate(1.5) brightness(.85); opacity: .42; transform: scale(1.15);
-  animation: cinema-ambient-in 1.2s ease-out both, cinema-breathe 18s ease-in-out 1.2s infinite alternate;
-  transition: opacity .8s ease;
+   Layers, back to front: black room · a faint wash of the film's colours over the whole room ·
+   the AMBIENT LIGHT spilling from the screen's edges (measured to the player) · vignette · film
+   grain. Our own colours, not the theme's: a cinema is dark in every theme.
+   NOTHING is drawn over the video and its picture is never filtered (YouTube's API policies forbid
+   overlays on / changes to the embedded player) — grain, vignette and light are in the room.
+   Tweak here: */
+html[data-cinema] {
+  --cine-room: #05060a;          /* the room */
+  --cine-ease: cubic-bezier(.2, .8, .2, 1);
+  --cine-glow: 1;                /* light around the screen (Settings → Cinema mode: Bright; Soft .5) */
+  --cine-wash: .22;              /* the film's colours on the whole room */
+  /* Glow geometry (laptop / desktop; tablets and phones below): how far the light spills
+     left / right and above / below the screen (of its size), and its blur. */
+  --spill-x: 6%;
+  --spill-y: 20%;
+  --blur: clamp(24px, 4.4vw, 60px);
+  --cine-grain: .07;
 }
-html[data-chrome="idle"] .cinema-ambient { opacity: .3; } /* resting: the room gets a little darker */
-.cinema-vignette { position: absolute; inset: 0; background: radial-gradient(ellipse 75% 70% at 50% 45%, transparent 35%, rgba(0, 0, 0, .55) 75%, rgba(0, 0, 0, .9) 100%); }
+html[data-cinema] body { background: var(--cine-room); }
+.cinema-backdrop[data-ambient="soft"] { --cine-glow: .5; --cine-wash: .12; }
+@media (max-width: 1023.98px) { html[data-cinema] { --spill-x: 5%; --spill-y: 16%; --blur: clamp(20px, 4.5vw, 40px); } }
+@media (max-width: 639.98px) { html[data-cinema] { --spill-x: 4%; --spill-y: 12%; --blur: clamp(14px, 5vw, 28px); } }
+
+.cinema-backdrop { position: fixed; inset: 0; z-index: 0; overflow: hidden; background: var(--cine-room); pointer-events: none; animation: cinema-lights 1s var(--cine-ease) backwards; }
+/* The ambient glow (glowEngine.js paints two 12 × 6 canvases; CSS stretches and blurs them).
+   Strength = state (playing .85 · paused .5 · finished 0) × the picture's brightness (--glow-k,
+   set by the engine) × the setting (Bright 1 · Soft .5). Fades in once the stills are ready. */
+.cinema-light { position: absolute; inset: 0; --glow-k: 1; --glow-state: .85; }
+.cinema-light[data-state="paused"] { --glow-state: .5; }
+.cinema-light[data-state="ended"] { --glow-state: 0; }
+.cinema-light canvas { display: block; }
+.cinema-ambient {
+  position: absolute; inset: -12%; opacity: 0; transform: scale(1.15);
+  filter: blur(90px) saturate(1.5) brightness(.85);
+  animation: cinema-breathe 18s ease-in-out infinite alternate;
+  transition: opacity 1s var(--cine-ease);
+}
+.cinema-ambient > canvas { width: 100%; height: 100%; }
+.cinema-glow { position: absolute; opacity: 0; transition: opacity 1s var(--cine-ease); will-change: opacity; }
+.cinema-glow > canvas {
+  position: absolute; left: calc(-1 * var(--spill-x)); top: calc(-1 * var(--spill-y));
+  width: calc(100% + 2 * var(--spill-x)); height: calc(100% + 2 * var(--spill-y));
+  filter: blur(var(--blur)) saturate(1.7) brightness(.85);
+}
+.cinema-light[data-glow="ready"] .cinema-glow[data-ready] { opacity: calc(var(--glow-state) * var(--glow-k) * var(--cine-glow)); }
+.cinema-light[data-glow="ready"] .cinema-ambient { opacity: calc(var(--cine-wash) * var(--glow-state) / .85 * var(--glow-k)); }
+/* The room's vignette: only the far corners darken, so the light reaches the screen's edges. */
+.cinema-vignette { position: absolute; inset: 0; background: radial-gradient(ellipse 90% 85% at 50% 50%, transparent 62%, rgba(0, 0, 0, .3) 85%, rgba(0, 0, 0, .6) 100%); }
+/* Film grain: a noise tile that jumps 4 steps every 0.5 s (only the transform moves). */
 .cinema-grain {
-  position: absolute; inset: 0; opacity: .05; mix-blend-mode: overlay;
+  position: absolute; inset: -60px; opacity: var(--cine-grain); mix-blend-mode: overlay; will-change: transform;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  animation: cinema-grain .5s steps(4) infinite;
 }
 @keyframes cinema-lights { from { opacity: 0; } to { opacity: 1; } }
-@keyframes cinema-ambient-in { from { opacity: 0; } }
 @keyframes cinema-breathe { from { transform: scale(1.15); } to { transform: scale(1.24) translateY(-1.5%); } }
+@keyframes cinema-grain { 0% { transform: translate(0, 0); } 25% { transform: translate(-23px, 17px); } 50% { transform: translate(31px, -11px); } 75% { transform: translate(-13px, -29px); } 100% { transform: translate(0, 0); } }
+@media (prefers-reduced-motion: reduce) { .cinema-grain, .cinema-ambient { animation: none; } }
+html[data-motion="reduce"] .cinema-grain, html[data-motion="reduce"] .cinema-ambient { animation: none; }
 
-/* The screen: no frame, a deep shadow that lifts it off the room. */
+/* ---------- ⚠ POLICY_REVIEW: the film look ON the picture (config/app.js) ----------
+   A colour grade on the YouTube iframe and layers drawn over it (inside [data-stage], so they stay in
+   full screen). YouTube's API policies don't allow overlays on / changes to the embedded player:
+   kept for now on purpose, to be decided before release. None of it catches the mouse. */
+html[data-cinema] { --film-grade: contrast(1.1) saturate(1.15); --film-bar: .07; --film-grain: .08; }
+html[data-cinema] [data-stage][data-film] iframe { filter: var(--film-grade); }
+.film-look { position: absolute; inset: 0; overflow: hidden; pointer-events: none; border-radius: inherit; }
+.film-look > div { position: absolute; inset: 0; pointer-events: none; }
+.film-tone { background: linear-gradient(135deg, rgba(0, 150, 165, .09), transparent 48%, rgba(255, 150, 60, .09)); mix-blend-mode: soft-light; }
+.film-vignette { background: radial-gradient(ellipse at center, transparent 70%, rgba(0, 0, 0, .25) 100%); } /* soft: dark edges here look like a black frame */
+.film-look > .film-grain {
+  inset: -60px; opacity: var(--film-grain); mix-blend-mode: overlay; will-change: transform;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  animation: cinema-grain .5s steps(4) infinite;
+}
+.film-look > .film-bar { inset: auto 0; height: calc(var(--film-bar) * 100%); background: #000; animation: film-bar-in 1.1s var(--cine-ease) backwards; }
+.film-look > .film-bar-top { top: 0; }
+.film-look > .film-bar-bottom { bottom: 0; }
+/* Full screen: YouTube's own control bar sits at the bottom — the bars would cover it. */
+[data-stage]:fullscreen .film-look > .film-bar { display: none; }
+@keyframes film-bar-in { from { height: 0; } }
+@media (prefers-reduced-motion: reduce) { .film-look > .film-grain { animation: none; } }
+html[data-motion="reduce"] .film-look > .film-grain { animation: none; }
+
+/* The screen: no frame, no border, no dark shadow — the picture melts straight into its own light
+   (a dark shadow / border here reads as a black ring between the glow and the picture).
+   --cine-radius: the corners (softly rounded). */
+html[data-cinema] { --cine-radius: 8px; }
+html[data-cinema] [data-player-slot][data-mode="big"] { background: transparent; }
 html[data-cinema] main [data-stage] {
-  border-color: transparent; border-radius: 10px; background: #000;
-  box-shadow: 0 40px 120px -30px rgba(0, 0, 0, .95), 0 0 0 1px rgba(255, 255, 255, .04);
-  animation: cinema-screen .6s cubic-bezier(.2, .8, .2, 1) backwards;
+  border-width: 0; border-radius: var(--cine-radius); background: #000; box-shadow: none;
+  animation: cinema-screen .7s var(--cine-ease) backwards;
 }
-@keyframes cinema-screen { from { transform: scale(.975); opacity: .6; } to { transform: none; opacity: 1; } }
+@keyframes cinema-screen { from { transform: scale(.97); opacity: .5; } to { transform: none; opacity: 1; } }
 
-.cinema-enter { animation: cinema-rise .5s cubic-bezier(.2, .8, .2, 1) .2s backwards; /* backwards, not both: a held end state would beat the idle fade */ }
+/* Leaving cinema mode (UiProvider → softly): the dark room fades into the app instead of a jump cut. */
+html[data-vt="cinema-out"]::view-transition-old(root),
+html[data-vt="cinema-out"]::view-transition-new(root) { animation-duration: .38s; animation-timing-function: var(--cine-ease, ease); }
+
+.cinema-enter { animation: cinema-rise .55s var(--cine-ease) .25s backwards; /* backwards, not both: a held end state would beat the idle fade */ }
 @keyframes cinema-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.cinema-eyebrow { font-size: 10.5px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: rgba(255, 255, 255, .42); }
-
-.cinema-controls { height: 64px; display: flex; flex-direction: column; gap: 6px; color: #fff; }
-.cinema-btn {
-  display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 999px;
-  border: 0; background: transparent; color: rgba(255, 255, 255, .72); cursor: pointer;
-  transition: background-color .15s ease, color .15s ease, transform .15s ease;
-}
-.cinema-btn:hover { background: rgba(255, 255, 255, .1); color: #fff; }
-.cinema-btn:active { transform: scale(.94); }
-.cinema-btn[aria-pressed="true"] { color: #fff; background: rgba(255, 255, 255, .14); }
-.cinema-btn-main { width: 44px; height: 44px; background: rgba(255, 255, 255, .92); color: #0a0a0b; }
-.cinema-btn-main:hover { background: #fff; color: #000; transform: scale(1.05); }
-.cinema-live { font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #ff6b6b; }
-
-/* Seek line: a hairline that thickens under the mouse; the time shows where you'd land. */
-.cinema-seek { position: relative; height: 14px; display: flex; align-items: center; cursor: pointer; touch-action: none; outline: none; }
-.cinema-seek-track { position: relative; width: 100%; height: 3px; border-radius: 3px; overflow: hidden; background: rgba(255, 255, 255, .16); transition: height .15s ease; }
-.cinema-seek:hover .cinema-seek-track, .cinema-seek:focus-visible .cinema-seek-track { height: 5px; }
-.cinema-seek:focus-visible .cinema-seek-track { box-shadow: 0 0 0 2px var(--focus); }
-.cinema-seek-fill { position: absolute; inset: 0; transform-origin: left center; background: linear-gradient(90deg, rgba(255, 255, 255, .7), #fff); transition: transform .25s linear; }
-.cinema-seek-mark { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; background: #050506; }
-.cinema-seek-tip {
-  position: absolute; bottom: 16px; transform: translateX(-50%); padding: 2px 7px; border-radius: 6px; pointer-events: none; text-align: center; white-space: nowrap;
-  font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; color: #fff; background: rgba(20, 20, 22, .85);
-}
+html[data-cinema] .chrome-fade { transition: opacity .6s var(--cine-ease), transform .6s var(--cine-ease); }
 
 /* ---------- Full screen (F): the player edge to edge, no frame ---------- */
 [data-stage]:fullscreen { border: 0; border-radius: 0; box-shadow: none; background: #000; }
@@ -524,6 +612,16 @@ main:has([data-suggestions="open"]) { --np-sugg: 140px; }
     .player-title { -webkit-line-clamp: 1; line-clamp: 1; }
     .player-info { margin-top: -4px; }
   }
+}
+/* Below lg the width decides (main scrolls with the page), with two height guards:
+   tablets — never taller than 70 % of the screen; phones on their side (≤ 500px tall) — the
+   whole height but 24px, centred, so the video is never taller than the screen.
+   (vh first, then svh for browsers that know it: the small viewport, toolbars shown.) */
+@media (min-width: 40rem) and (max-width: 63.99rem) {
+  .player-fit { width: min(100%, calc(70vh * 16 / 9), 1920px); width: min(100%, calc(70svh * 16 / 9), 1920px); }
+}
+@media (max-width: 63.99rem) and (max-height: 500px) and (orientation: landscape) {
+  .player-fit { width: min(100%, calc((100vh - 24px) * 16 / 9)); width: min(100%, calc((100svh - 24px) * 16 / 9)); }
 }
 
 /* ---------- Aurora: paper canvas ----------

@@ -59,7 +59,7 @@ Later, for a phone: the preview must be reachable on the Wi-Fi (`preview.host: t
 - **Sleep timer** (moon button next to Repeat): pause after 15 / 30 / 45 / 60 minutes, or at the end of this video. The button shows the time left.
 - **Lock screen & media keys** (Media Session): title, channel and thumbnail on the phone's lock screen / notification and the browser's media hub; play / pause, previous / next and ±10 s from there, and from the keyboard's media keys.
 - **Themes:** Dark (default), Light, Dim, Aurora (calm paper canvas), Paper (soft dot grid).
-- **Cinema mode** (`T`, the film button in the top bar): the app becomes a dark theatre — a soft glow from the video's picture behind it (like YouTube's ambient mode), vignette and faint film grain, the lights dim in. A slim *Now showing* bar on top and cinema controls under the video (seek line, time, previous / play / next, *Ends at*, captions, full screen); both fade with the cursor when the mouse rests. Nothing is drawn over the video. `T` or `Esc` leaves; `F` is still true full screen.
+- **Cinema mode** (`T`, the film button in the top bar, or Settings → Cinema mode): the app becomes a dark theatre. **Ambient glow** like YouTube's ambient mode / a TV's bias light: light spills from the edges of the screen (measured to the player, so it follows it) plus a faint wash on the room, in the film's colours — made from YouTube's three stills of the video (≈25 / 50 / 75 %), no screen sharing. `glowEngine.js` reads each still into a 12 × 6 colour grid (OKLab, colourful pixels count more), glides between them (Catmull-Rom) as the video plays, follows seeks quickly, breathes a little while playing and paints a tiny canvas that CSS stretches and blurs. Playing .85 · paused .5 · finished off; brighter pictures glow a little stronger. Phones: 30 fps and a smaller spill; low-end devices: 24 fps and no breathing; Save-Data: no glow. Fallbacks: stills not readable → they cross-fade instead; no stills or a live stream → no glow. Tuning: `CINEMA.glow` in `config/app.js` and `--spill-x`, `--spill-y`, `--blur`. **Film look** on the picture (also in full screen): a cinema colour grade, teal-and-amber tone, vignette and grain; optional **letterbox bars**. The screen is nearly full screen (same small space above and below, a little room left and right for the light, softly rounded corners); a top row in the room, never on the picture: the app's logo in the top-left corner and ✕ (or `T` / `Esc`) in the top-right corner. No title and no control bar of our own: YouTube's player controls and the keyboard do that. While it plays the logo, ✕ and cursor fade when the mouse rests; **paused, nothing hides** and the glow dims. Settings → Cinema mode: ambient light Off / Soft / Bright, film grain, hide the cursor after 1.5 / 2.5 / 5 s, film look, letterbox bars. Tuning: the `--cine-*` and `--film-*` variables in `index.css`. `T` or `Esc` leaves; `F` is still true full screen. ⚠ The film look and the letterbox bars probably break YouTube's API policies — see *Policy to-do* below.
 - **Keyboard shortcuts** (`?` shows the list; on the History and Settings pages ↑ ↓ scroll, and Space presses a control you reached with Tab), toasts that never cover the player, offline banner, update prompt, install button, share target (Android/desktop installed app).
 
 ## Data on this device
@@ -138,3 +138,16 @@ Serve `dist/` over HTTPS with:
 - `Referrer-Policy: strict-origin-when-cross-origin` (without a referrer the player shows error 153)
 - `Cache-Control: no-cache` for `index.html` and `sw.js`; long cache for `/assets/*`
 - Point `VITE_API_BASE_URL` at the real backend before `npm run build`.
+
+## ⚠ Policy to-do (before a public release)
+
+Some cinema features were built on purpose even though they probably break YouTube's API policies (no overlays on / changes to the embedded player). Each is behind a setting, listed in `POLICY_REVIEW` in `src/config/app.js`, and marked with a warning in Settings → Cinema mode:
+
+| Feature | What it does | Setting |
+| --- | --- | --- |
+| Film look | colour grade (CSS filter) on the player; tone, vignette and grain drawn over it | `cinemaFilmLook` (on) |
+| Letterbox bars | black bars drawn over the top and bottom of the picture | `cinemaLetterbox` (off) |
+| Full-screen progress line | a hairline over the bottom of the picture in full screen | always on |
+
+`POLICY_SAFE = true` in `src/config/app.js` switches the first three off at once and hides their settings.
+

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSettings } from '@/features/settings/settingsRepo';
 import { useAddLinks } from '@/features/link-input/useAddLinks';
 import { db, pruneExpiredData, protectStorage } from '@/lib/db';
@@ -8,16 +8,24 @@ import { notify } from '@/lib/notify';
 import { SHARED_TEXT } from '@/features/ui/shareTarget';
 import { looksLikeLink } from '@/lib/youtubeUrl';
 import { LinkIcon } from '@/components/icons';
+import { useUi } from '@/features/ui/UiProvider';
 
-/** Applies the theme and motion setting to <html>. */
+/**
+ * Applies the theme and motion setting to <html>.
+ * Cinema mode is a dark room in every theme: while it's on, the app wears the dark theme (menus,
+ * tooltips, toasts, focus rings all match the room), and your theme comes back when you leave.
+ * A layout effect, so the switch lands in the same frame as cinema mode (and inside its fade out).
+ */
 export function ThemeSync() {
   const { settings } = useSettings();
+  const { focusMode } = useUi();
   const { theme, reduceMotion } = settings;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement;
     const mq = window.matchMedia('(prefers-color-scheme: light)');
     const apply = () => {
-      root.dataset.theme = theme === 'system' ? (mq.matches ? 'light' : 'dark') : theme;
+      const chosen = theme === 'system' ? (mq.matches ? 'light' : 'dark') : theme;
+      root.dataset.theme = focusMode ? 'dark' : chosen;
       const meta = document.querySelector('meta[name="theme-color"]');
       if (meta) meta.setAttribute('content', getComputedStyle(root).getPropertyValue('--panel').trim() || '#0F131A');
     };
@@ -26,7 +34,7 @@ export function ThemeSync() {
     if (theme !== 'system') return undefined;
     mq.addEventListener('change', apply);
     return () => mq.removeEventListener('change', apply);
-  }, [theme]);
+  }, [theme, focusMode]);
   useEffect(() => {
     if (reduceMotion === 'on') document.documentElement.dataset.motion = 'reduce';
     else delete document.documentElement.dataset.motion;
@@ -40,6 +48,7 @@ async function cleanUpOldSettings() {
     const name = await db.settings.get('displayName');
     if (name?.value === 'Crockcroch') await db.settings.delete('displayName'); // old default name
     await db.settings.delete('leftRail');                                       // setting removed
+    await db.settings.delete('cinemaLiveLight');                                // live light removed
   } catch { /* database unavailable */ }
 }
 

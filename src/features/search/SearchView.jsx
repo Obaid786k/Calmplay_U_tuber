@@ -92,11 +92,13 @@ export default function SearchView() {
 
 function ErrorCard({ error, onRetry }) {
   const quota = error?.code === 'SEARCH_QUOTA_EXHAUSTED';
+  const off = error?.code === 'NOT_AVAILABLE'; // no backend yet: nothing to retry
+  const title = quota ? 'Search is resting for today' : off ? "Search isn't available yet" : "Search didn't work";
   return (
     <div className="m-1 flex flex-col gap-2 rounded-xl border border-line bg-surface p-4">
-      <div className="flex items-center gap-2 text-sm font-semibold"><span className="text-primary-soft-ink"><InfoIcon size={18} /></span>{quota ? 'Search is resting for today' : "Search didn't work"}</div>
+      <div className="flex items-center gap-2 text-sm font-semibold"><span className="text-primary-soft-ink"><InfoIcon size={18} /></span>{title}</div>
       <div className="text-[13px] text-ink-muted">{friendlyError(error)}{quota ? ' You can still paste links.' : ''}</div>
-      {!quota ? <button type="button" className="btn self-start" onClick={onRetry}>Try again</button> : null}
+      {!quota && !off ? <button type="button" className="btn self-start" onClick={onRetry}>Try again</button> : null}
     </div>
   );
 }

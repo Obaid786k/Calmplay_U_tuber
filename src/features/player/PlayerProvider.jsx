@@ -10,6 +10,7 @@ import { usePlayerControls, showCaptions, hideCaptions } from '@/features/player
 import { useMediaSession } from '@/features/player/useMediaSession';
 import { makeSleep, sleepDue, sleepSetText } from '@/features/player/sleepTimer';
 import { notify } from '@/lib/notify';
+import { flashOsd } from '@/features/player/osd';
 import { looksLikeLink, watchUrl } from '@/lib/youtubeUrl';
 import { SHARED_TEXT } from '@/features/ui/shareTarget';
 
@@ -20,6 +21,11 @@ const BACK_STACK_MAX = 50;
 // A video we asked to play that still hasn't started after this long is treated like a hiccup
 // (one retry, then move on). Only checked while the tab is visible — see armStallCheck.
 const STALL_MS = 12_000;
+// A playback hiccup this close to the end counts as the end (see handleError).
+const END_GRACE_S = 5;
+// Captions: the setting is applied again this long after a video starts / the setting changes,
+// in case YouTube switched them by itself meanwhile (see applyCaptions).
+const CAPTIONS_AGAIN_MS = [1500, 4000];
 
 /**
  * Statuses in which the video is on its way or playing: the Play button shows "Pause" and
@@ -435,22 +441,36 @@ export function PlayerProvider({ children }) {
     settingsRef.current = { ...settingsRef.current, captions: on }; // pressed twice quickly: still flips
     settingsRepo.set('captions', on);
   }, []);
+  // Apply the setting to the video on now — and again a little later. YouTube switches captions
+  // on or off by itself a moment after a video starts or loads its captions (its own default,
+  // muted playback…), and we can't read what it shows: getOption('captions', 'track') keeps its
+  // first value and onApiChange doesn't fire for it (both checked in Edge). Without the second
+  // look, the screen and the CC button disagree and the next press seems to do nothing.
+  const captionTimersRef = useRef([]);
+  const applyCaptions = useCallback((yt, { announce = false } = {}) => {
+    captionTimersRef.current.forEach(clearTimeout);
+    const on = !!settingsRef.current.captions;
+    const still = () => !!settingsRef.current.captions === on && ytRef.current === yt;
+    const once = () => {
+      if (on) return showCaptions(yt, still);
+      hideCaptions(yt);
+      return Promise.resolve(true);
+    };
+    const first = once();
+    captionTimersRef.current = CAPTIONS_AGAIN_MS.map((ms) => setTimeout(() => { if (still()) once(); }, ms));
+    if (announce && on) first.then((has) => { if (!has && still()) flashOsd('No captions in this video'); });
+  }, []);
+  useEffect(() => () => captionTimersRef.current.forEach(clearTimeout), []);
   const appliedCaptionsRef = useRef(null);
   useEffect(() => {
     if (!loaded) return;
     const before = appliedCaptionsRef.current;
     appliedCaptionsRef.current = settings.captions;
     if (before === null || before === settings.captions) return; // at start: applied when a video plays
+    flashOsd(settings.captions ? 'Captions on' : 'Captions off'); // right away; finding the track can take a second
     const yt = ytRef.current;
-    const live = yt && readyRef.current && currentRef.current;
-    if (!settings.captions) {
-      if (live) hideCaptions(yt);
-      notify.info('Captions off', { id: 'captions' });
-      return;
-    }
-    if (!live) { notify.info('Captions on', { id: 'captions' }); return; }
-    showCaptions(yt, () => settingsRef.current.captions).then((has) => notify.info('Captions on', { id: 'captions', detail: has ? undefined : "This video doesn't have any" }));
-  }, [loaded, settings.captions]);
+    if (yt && readyRef.current && currentRef.current) applyCaptions(yt, { announce: true });
+  }, [loaded, settings.captions, applyCaptions]);
 
   // ---------- events from the iframe (refs keep the latest closures) ----------
   // Everything from "ended" to loadVideoById() runs straight from the player's postMessage event:
@@ -512,10 +532,9 @@ export function PlayerProvider({ children }) {
         // YouTube resets the speed for every new video: keep the one the user chose.
         if (speedRef.current !== 1) { try { yt?.setPlaybackRate?.(speedRef.current); } catch { /* not ready */ } }
         // Captions follow the setting on every video (C / the CC button / Settings). YouTube
-        // sometimes switches them on by itself; then the CC button would say "off" while they
-        // show, so off means off.
-        if (settingsRef.current.captions) showCaptions(yt, () => settingsRef.current.captions);
-        else hideCaptions(yt);
+        // sometimes switches them on (or off) by itself; then the CC button would say "off" while
+        // they show, so off means off — applied now and once more a moment later.
+        applyCaptions(yt);
         const alreadyLogged = req.retry && lastLoggedIdRef.current === video.id;
         if (settingsRef.current.historyEnabled && !alreadyLogged && !req.quiet) historyRepo.upsert(video);
         lastLoggedIdRef.current = video.id;
@@ -543,6 +562,19 @@ export function PlayerProvider({ children }) {
     wantPlayingRef.current = false;
     const req = requestRef.current;
     const video = currentRef.current;
+
+    // A hiccup in the last few seconds (YouTube sometimes can't load the final piece, e.g. after
+    // a seek to the very end): the video is as good as finished. Carry on as if it ended, instead
+    // of a retry that stalls on the same spot and only moves on after the stall check.
+    if ((code === 5 || code === 'STALLED') && video && video.liveStatus !== 'live') {
+      let at = 0;
+      let length = 0;
+      try { at = ytRef.current?.getCurrentTime?.() || 0; length = ytRef.current?.getDuration?.() || 0; } catch { /* not ready */ }
+      if (length > 0 && at > 0 && length - at <= END_GRACE_S) {
+        handleStateRef.current(0);
+        return;
+      }
+    }
 
     // A hiccup, not a dead video (e.g. 5 = "HTML5 player error", often the network): quietly try
     // the same video once more from where it was, instead of stopping the whole queue there.

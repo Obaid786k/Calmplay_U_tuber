@@ -9,10 +9,13 @@ const WITH_ACTION = 4000;
 
 function ToastCard({ id, type, title, detail, action }) {
   const Icon = ICONS[type];
+  // A plain message is a small pill; a button (Undo…), a second line or a problem make it a card
+  // that can be closed.
+  const card = !!action || !!detail || type === 'warning' || type === 'error';
   return (
-    <div className={`cp-toast cp-toast-${type}`} role={type === 'error' ? 'alert' : 'status'}>
+    <div className={`cp-toast cp-toast-${type}`} data-card={card ? '' : undefined} role={type === 'error' ? 'alert' : 'status'}>
       <span className="cp-toast-icon"><Icon size={14} strokeWidth={2.2} /></span>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0">
         <div className="cp-toast-title">{title}</div>
         {detail ? <div className="cp-toast-detail">{detail}</div> : null}
       </div>
@@ -21,9 +24,11 @@ function ToastCard({ id, type, title, detail, action }) {
           {action.label}
         </button>
       ) : null}
-      <button type="button" className="ib ib-ghost ib-sm" aria-label="Dismiss" onClick={() => toast.dismiss(id)}>
-        <CloseIcon size={12} strokeWidth={2} />
-      </button>
+      {card ? (
+        <button type="button" className="ib ib-ghost ib-sm" aria-label="Dismiss" onClick={() => toast.dismiss(id)}>
+          <CloseIcon size={12} strokeWidth={2} />
+        </button>
+      ) : null}
     </div>
   );
 }

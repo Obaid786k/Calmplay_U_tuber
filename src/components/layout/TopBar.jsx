@@ -4,10 +4,10 @@ import {
   LinkIcon,
   FilmIcon,
   PanelIcon,
-  WaveIcon,
   MoonIcon,
   SunIcon,
 } from "@/components/icons";
+import Logo from "@/components/layout/Logo";
 import { useUi } from "@/features/ui/UiProvider";
 import { useAddLinks } from "@/features/link-input/useAddLinks";
 import { looksLikeLink } from "@/lib/youtubeUrl";
@@ -108,12 +108,7 @@ export default function TopBar() {
         className="flex shrink-0 items-center gap-2.5 text-ink no-underline hover:no-underline lg:min-w-45"
         aria-label="Calmplay home"
       >
-        <span className="flex h-8.5 w-8.5 items-center justify-center rounded-[10px] bg-primary text-on-primary">
-          <WaveIcon size={19} />
-        </span>
-        <span className="hidden text-lg font-bold tracking-[-0.01em] sm:inline">
-          Calmplay
-        </span>
+        <Logo nameClassName="hidden sm:inline" />
       </a>
 
       {/* In cinema mode (T) this bar is replaced by the cinema bar (features/player/Cinema.jsx). */}

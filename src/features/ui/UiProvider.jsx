@@ -1,9 +1,24 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useSettings, settingsRepo } from '@/features/settings/settingsRepo';
 import { SHEET } from '@/config/app';
 
 /** Phones show the side panel as a bottom sheet: anything that shows the panel opens it there. */
 const onPhone = () => typeof window !== 'undefined' && window.innerWidth < SHEET.breakpoint;
+
+/**
+ * Leaving cinema mode: a short cross-fade (View Transitions, Chrome / Edge) instead of a jump cut
+ * from the dark room to the app. Entering has its own animations (lights, screen, controls).
+ * Plain switch when unsupported, in full screen, or with reduced motion.
+ */
+function softly(update) {
+  const reduce = document.documentElement.dataset.motion === 'reduce'
+    || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if (typeof document.startViewTransition !== 'function' || document.fullscreenElement || reduce) { update(); return; }
+  document.documentElement.dataset.vt = 'cinema-out';
+  const vt = document.startViewTransition(() => flushSync(update));
+  vt.finished.finally(() => { delete document.documentElement.dataset.vt; });
+}
 
 const UiContext = createContext(null);
 
@@ -105,10 +120,15 @@ export function UiProvider({ children }) {
 
   const toggleRight = useCallback(() => settingsRepo.set('rightPanel', !rightOpen), [rightOpen]);
 
-  const toggleFocus = useCallback(() => {
+  const focusRef = useRef(false);
+  focusRef.current = focusMode;
+  /** Cinema mode on / off (T, the buttons, Esc). Leaving it cross-fades. */
+  const setCinema = useCallback((on) => {
+    if (!on) { if (focusRef.current) softly(() => setFocusMode(false)); return; }
     goTo('player'); // cinema mode is about the player
-    setFocusMode((f) => !f);
+    setFocusMode(true);
   }, [goTo]);
+  const toggleFocus = useCallback(() => setCinema(!focusRef.current), [setCinema]);
 
   const runSearch = useCallback((q) => {
     setSearchQuery(q);
@@ -126,13 +146,13 @@ export function UiProvider({ children }) {
     sheetOpen, setSheetOpen,
     miniHidden, hideMini, showMini,
     panelView, setView, rightOpen, toggleRight,
-    focusMode, setFocusMode, toggleFocus,
+    focusMode, setFocusMode, setCinema, toggleFocus,
     searchQuery, runSearch, clearSearch: () => { setSearchQuery(''); setView('queue'); },
     addOpen, setAddOpen,
     shortcutsOpen, setShortcutsOpen,
   }), [mainView, openHistory, openSettings, openStats, closePage, onBeforeMainViewChange,
     libraryTab, openLibrary, openPlaylistId, openPlaylist, closePlaylist, toggleBrowse, saveVideos, openSave, closeSave, sideTop, toggleChapters, toggleNotes, sheetOpen, miniHidden, hideMini, showMini,
-    panelView, setView, rightOpen, toggleRight, focusMode, toggleFocus, searchQuery, runSearch, addOpen, shortcutsOpen]);
+    panelView, setView, rightOpen, toggleRight, focusMode, setCinema, toggleFocus, searchQuery, runSearch, addOpen, shortcutsOpen]);
 
   return <UiContext.Provider value={value}>{children}</UiContext.Provider>;
 }

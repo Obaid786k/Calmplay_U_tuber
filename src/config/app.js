@@ -43,11 +43,51 @@ export const FEATURES = {
   suggestions: false,
 };
 
-// Cinema mode (T): the cinema bars fade after this long without the mouse moving.
+// Cinema mode (T): the cinema bars fade after this long without the mouse moving (the default of
+// the "Hide the cursor after" setting; never while paused).
 export const FOCUS_IDLE_MS = 2500;
+export const CINEMA = {
+  hideAfterChoices: [1500, 2500, 5000], // Settings → Cinema mode → "Hide the cursor after"
+  // Ambient glow around the screen (glowEngine.js), from YouTube's stills of the video.
+  // Tune here:
+  glow: {
+    cols: 12, rows: 6,              // colour grid (the canvas CSS stretches and blurs)
+    sampleW: 96, sampleH: 48,       // each still is read at this size (8 × 8 px per cell)
+    anchors: [0.25, 0.5, 0.75],     // where YouTube's three stills sit in the video
+    tau: 1.6,                       // s: how fast the light follows the picture (smoothing)
+    tauSeek: 0.3,                   // s: …right after a seek (for seekEaseMs)
+    tauReduced: 4,                  // s: …with reduced motion
+    seekJump: 1.2,                  // s: a time jump bigger than this is a seek
+    seekEaseMs: 800,
+    resyncMs: 250,                  // how often the time is read from the player
+    live: 1,                        // 0–1 breathing strength (0 on low-end devices / reduced motion)
+    breathL: 0.03, breathC: 0.08,   // breathing: ± lightness, ± colour
+    breathMin: 2.6, breathMax: 4.6, // s: breathing period range (each cell its own)
+    minL: 0.16, maxL: 0.95,         // lightness clamp: the glow never dies or burns out
+    intensityRange: 0.25,           // brighter picture → up to this much stronger glow
+    fps: { desktop: { normal: 60 }, tablet: { normal: 60, low: 30 }, phone: { normal: 30 }, lowEnd: 24 },
+  },
+  letterbox: 0.07,        // film look: each black bar is 7 % of the picture's height
+};
+
+/*
+  ⚠ POLICY_REVIEW — features that probably break YouTube's API policies (no overlays on / changes
+  to the embedded player). Built on purpose for now, each behind a setting,
+  to be decided before a public release. Settings → Cinema mode marks them with a warning.
+    · cinemaFilmLook  — colour grade (CSS filter) on the player + vignette and grain drawn over it
+    · cinemaLetterbox — black bars drawn over the top and bottom of the picture
+    · full-screen progress hairline over the picture (PlayerStage → FullscreenProgress)
+  Set POLICY_SAFE to true to switch all of them off at once (the settings then stay hidden).
+*/
+export const POLICY_SAFE = false;
 // …but first the video frame stops catching the mouse for this long: a mouse still moving over
 // the video then reaches the app and keeps the controls up (no flicker while you move).
 export const FOCUS_ARM_MS = 400;
+// Every view (normal, cinema, full screen, mini), mouse only, while a video plays: the video frame
+// lets go of a resting mouse this soon (cinema's own bars stay until FOCUS_IDLE_MS / the setting).
+// To YouTube the mouse has left the player, so its own control bar (the red progress line) hides
+// sooner than its built-in ~3 s. Any move brings it back (useFocusChrome).
+export const FOCUS_RELEASE_MS = 200;
 
 // Floating mini player (shown while the History or Settings page is open).
 export const MINI_PLAYER = {
@@ -91,7 +131,12 @@ export const DEFAULT_SETTINGS = {
   panelView: 'queue', // queue | recent | search  (History and Settings are pages)
   chaptersSync: true,     // the Chapters panel follows the video (highlight + scroll)
   chaptersLayout: 'bar',  // with Chapters or Notes open: bar = queue folded into a bar below | split = half and half
-  statsEnabled: true,     // count watch time for Stats (on this device only; off while history is off too)
+  statsEnabled: true,      // count watch time for Stats (on this device only; off while history is off too)
+  cinemaAmbient: 'bright', // cinema mode's light around the screen: off | soft | bright
+  cinemaGrain: true,       // a faint film grain on the dark room (never on the video)
+  cinemaHideAfter: 2500,   // ms without the mouse moving before the cinema logo and cursor fade
+  cinemaFilmLook: true,    // ⚠ POLICY_REVIEW: colour grade + vignette + grain ON the picture
+  cinemaLetterbox: false,  // ⚠ POLICY_REVIEW: letterbox bars over the picture
   // (The "continue where you left off" position is not a setting: see player/resumeStore.js.)
 };
 

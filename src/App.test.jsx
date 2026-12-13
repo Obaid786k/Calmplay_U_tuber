@@ -401,6 +401,19 @@ describe('playing from the queue (loop off)', () => {
     await until(() => lastLoaded() === B.id, 'B after A failed twice');
     await until(() => ctx.player.status === 'playing' && ctx.player.current?.id === B.id, 'B to play');
 
+    // The same hiccup in the last seconds (YouTube can't load the final piece after a seek to the
+    // end) counts as the end: straight on to the next video, no retry of the last 2 seconds.
+    await act(async () => { await queueRepo.addMany([C]); });
+    const realTime = yt.FakePlayer.prototype.getCurrentTime;
+    yt.FakePlayer.prototype.getCurrentTime = () => 211; // of 213
+    const loadsNearEnd = yt.state.loadArgs.length;
+    await act(async () => { yt.state.player.opts.events.onError({ data: 5 }); });
+    yt.FakePlayer.prototype.getCurrentTime = realTime;
+    await until(() => lastLoaded() === C.id, 'C after B failed at its end');
+    expect(yt.state.loadArgs.length).toBe(loadsNearEnd + 1); // no retry of B
+    expect(ctx.player.error).toBe(null);
+    await until(() => ctx.player.status === 'playing' && ctx.player.current?.id === C.id, 'C to play');
+
     // Autoplay off: nothing follows, and the player says why.
     await act(async () => { await settingsRepo.set('autoplayNext', false); });
     await flush();
@@ -567,18 +580,17 @@ describe('keyboard shortcuts', () => {
     expect(host.querySelector('section[aria-label="Now playing"]').closest('.hidden')).not.toBe(null);
     expect(host.querySelector('nav[aria-label="Main"]')).toBe(null);
     expect(document.documentElement.dataset.chrome).toBe(undefined);
-    // Cinema look: the dark room with the video's glow, the "Now showing" bar instead of the top
-    // bar, and the cinema controls under the video.
+    // Cinema look: the dark room with the video's glow and the "Now showing" strip instead of the
+    // top bar. No control bar of our own: YouTube's player controls (and the keys) do that.
     expect(document.documentElement.dataset.cinema).toBe('');
     expect(host.querySelector('.cinema-backdrop .cinema-ambient')).not.toBe(null);
     expect(host.querySelector('#search-input')).toBe(null);
-    expect(host.querySelector('header .cinema-eyebrow').textContent).toBe('Now showing');
-    const cinema = host.querySelector('[aria-label="Cinema controls"]');
-    expect(cinema.classList.contains('chrome-fade')).toBe(true);
-    const p0 = yt.calls.pause + yt.calls.play;
-    await act(async () => { cinema.querySelector('.cinema-btn-main').click(); });
-    expect(yt.calls.pause + yt.calls.play).toBe(p0 + 1);
-    await until(() => host.querySelector('.cinema-seek')?.getAttribute('aria-valuenow') === '42', 'the seek line at 0:42');
+    // the top row: the app's logo (left) and ✕ (right), no title; both fade with the cursor
+    expect(host.querySelector('header.cinema-top [aria-label="Calmplay"]')).not.toBe(null);
+    expect(host.querySelector('header.cinema-top').textContent).toBe('Calmplay');
+    const exit = host.querySelector('header.cinema-top button[aria-label="Exit cinema mode"]');
+    expect(exit.classList.contains('chrome-fade')).toBe(true);
+    expect(host.querySelector('[aria-label="Cinema controls"]')).toBe(null);
     await until(() => document.documentElement.dataset.chrome === 'idle', 'the controls to fade (mouse resting)');
     expect(host.querySelector('header .chrome-fade')).not.toBe(null);
     await act(async () => { window.dispatchEvent(new MouseEvent('pointermove', { bubbles: true })); });
@@ -594,6 +606,42 @@ describe('keyboard shortcuts', () => {
     expect(document.documentElement.dataset.cinema).toBe(undefined);
     expect(host.querySelector('.cinema-backdrop')).toBe(null);
     expect(host.querySelector('#search-input')).not.toBe(null);
+
+    // Every view, mouse only: a resting mouse is let go of after 0.2 s (YouTube's bar hides), never
+    // "idle" outside cinema; a click mid-video plays / pauses, one near its edge (YouTube's
+    // buttons) only gives the mouse back.
+    await act(async () => { yt.state.player.opts.events.onStateChange({ data: 1 }); });
+    await until(() => ctx.player.status === 'playing', 'playing (normal view)');
+    const mouseEv = (type, clientY = 0) => {
+      const e = new MouseEvent(type, { bubbles: true, clientY });
+      Object.defineProperty(e, 'pointerType', { value: 'mouse' });
+      return e;
+    };
+    const stageEl = host.querySelector('main [data-stage]');
+    stageEl.getBoundingClientRect = () => ({ top: 0, bottom: 400, left: 0, right: 700, width: 700, height: 400 });
+    await act(async () => { window.dispatchEvent(mouseEv('pointermove')); });
+    expect(document.documentElement.dataset.chrome).toBe(undefined);
+    await until(() => document.documentElement.dataset.chrome === 'armed', 'the mouse let go of (0.2 s)');
+    await flush(600);
+    expect(document.documentElement.dataset.chrome).toBe('armed'); // no cinema bars to hide: never idle
+    const n0 = yt.calls.pause + yt.calls.play;
+    await act(async () => { stageEl.firstElementChild.dispatchEvent(mouseEv('pointerdown', 390)); });
+    expect(yt.calls.pause + yt.calls.play).toBe(n0); // YouTube's bar zone: no pause by mistake
+    expect(document.documentElement.dataset.chrome).toBe(undefined);
+    await flush(600);
+    expect(document.documentElement.dataset.chrome).toBe(undefined); // still on YouTube's bar: kept
+    await act(async () => { stageEl.firstElementChild.dispatchEvent(mouseEv('pointermove', 200)); });
+    await until(() => document.documentElement.dataset.chrome === 'armed', 'let go of again (mid-video)');
+    await act(async () => { stageEl.firstElementChild.dispatchEvent(mouseEv('pointerdown', 200)); });
+    expect(yt.calls.pause + yt.calls.play).toBe(n0 + 1); // mid-video: play / pause
+    // a mouse that comes to rest on YouTube's bar (its CC button…) is never let go of: its click must reach YouTube
+    await act(async () => { stageEl.firstElementChild.dispatchEvent(mouseEv('pointermove', 390)); });
+    await flush(600);
+    expect(document.documentElement.dataset.chrome).toBe(undefined);
+    await act(async () => { stageEl.firstElementChild.dispatchEvent(mouseEv('pointermove', 200)); });
+    await until(() => document.documentElement.dataset.chrome === 'armed', 'let go of again, mid-video');
+    delete stageEl.getBoundingClientRect;
+    await act(async () => { window.dispatchEvent(new MouseEvent('pointermove', { bubbles: true })); }); // back to "no mouse"
 
     await act(async () => { root.unmount(); });
     host.remove();
@@ -678,17 +726,50 @@ describe('shortcuts keep working', () => {
     expect(yt.state.rate).toBe(1.25);
     await key('ArrowRight', { shiftKey: true });
     expect(yt.state.rate).toBe(1.5);
+    // Speed / volume show as a small pill INSIDE the player (so full screen shows it too), not a toast.
+    const osd = () => stage.querySelector('.player-osd[data-on]');
+    await until(() => osd()?.textContent === 'Speed 1.5×', 'the speed pill in the player');
     await key('f');
     expect(document.fullscreenElement).toBe(stage);
+    await key('ArrowRight', { shiftKey: true });
+    await until(() => osd()?.textContent === 'Speed 1.75×', 'the speed pill in full screen');
+    await key('ArrowUp');
+    await until(() => /^Volume \d+%$/.test(osd()?.textContent ?? ''), 'the volume pill');
+    await until(() => !osd(), 'the pill to go away by itself');
+    // Repeat and captions say so in the same pill (not a toast).
+    await key('r');
+    await until(() => osd()?.textContent === 'Repeat on', 'the repeat pill');
+    await key('r');
+    await until(() => osd()?.textContent === 'Repeat off', 'repeat off');
+    await key('c');
+    await until(() => /^Captions on/.test(osd()?.textContent ?? ''), 'the captions pill');
+    await key('c');
+    await until(() => osd()?.textContent === 'Captions off', 'captions off');
+    expect(document.querySelector('.cp-toast')?.textContent ?? '').not.toMatch(/Repeat|Captions/);
+    yt.state.captionTrack = null;
+    yt.state.modules.length = 0;
+    await key('ArrowLeft', { shiftKey: true });
     await key('f');
     expect(document.fullscreenElement).toBe(null);
+    // T from full screen: leaves full screen and lands in cinema mode (also when already in it).
+    await key('f');
+    await key('t');
+    expect(document.fullscreenElement).toBe(null);
+    await until(() => ctx.ui.focusMode === true, 'cinema mode from full screen');
+    await key('f');
+    await key('t');
+    expect(document.fullscreenElement).toBe(null);
+    await flush();
+    expect(ctx.ui.focusMode).toBe(true);
+    await key('t');
+    await until(() => ctx.ui.focusMode === false, 'T again: out of cinema mode');
 
     // 5) A live stream only plays at normal speed: say so instead of showing a speed that won't happen.
     yt.state.rates = [1];
     await act(async () => { await ctx.player.playNow(LIVE); });
     await until(() => ctx.player.current?.id === LIVE.id && ctx.player.status === 'playing', 'the live video');
     await key('ArrowRight', { shiftKey: true });
-    await until(() => document.querySelector('.cp-toast-title')?.textContent === 'This video only plays at normal speed', 'the normal-speed-only hint');
+    await until(() => host.querySelector('.player-osd[data-on]')?.textContent === 'Normal speed only', 'the normal-speed-only hint');
     delete yt.state.rates;
 
     await act(async () => { root.unmount(); });
@@ -983,6 +1064,12 @@ describe('queue order, keys on pages, sleep timer and media keys', () => {
     await until(() => host.querySelector('[aria-label="Captions"]')?.getAttribute('aria-pressed') === 'true', 'the CC button on');
     await key('C', { shiftKey: true });
     await until(() => /copy the link|Link copied/.test(document.querySelector('.cp-toast-title')?.textContent ?? ''), 'Shift + C copying the link');
+    // A plain toast is a small pill as wide as its text, without a close button.
+    const copied = document.querySelector('.cp-toast');
+    if (/Link copied/.test(copied.textContent)) {
+      expect(copied.hasAttribute('data-card')).toBe(false);
+      expect(copied.querySelector('[aria-label="Dismiss"]')).toBe(null);
+    }
     expect(yt.state.modules).not.toContain('unload captions');
     yt.state.modules.length = 0;
     await act(async () => { await ctx.player.playNow(vid('ordc2', 'Order C2')); });
@@ -990,6 +1077,11 @@ describe('queue order, keys on pages, sleep timer and media keys', () => {
     await key('c');
     await until(() => yt.state.modules.includes('unload captions'), 'captions off');
     expect(await settingsRepo.get('captions')).toBe(false);
+    // …and off once more a moment later: YouTube may have switched them back on by itself
+    // (we can't read what it shows), so the CC button and the screen keep agreeing.
+    yt.state.modules.length = 0;
+    await until(() => yt.state.modules.includes('unload captions'), 'captions off again, a moment later');
+    expect(yt.state.modules).not.toContain('load captions');
 
     // ---- 4. Sleep timer: "end of this video" → nothing follows; time → pauses when it's due.
     await act(async () => { await ctx.player.playNow(vid('ordy', 'Order Y')); });
@@ -1457,6 +1549,103 @@ describe('notes, stats and the phone gestures', () => {
     expect(ctx.ui.mainView).toBe('stats');
 
     await resizeTo(1280, 800);
+    await act(async () => { root.unmount(); });
+    host.remove();
+  }, 30_000);
+});
+
+describe('cinema mode: light, glass controls, pause and "Up next"', () => {
+  it('works together', async () => {
+    const { queueRepo } = await import('@/features/queue/queueRepo');
+    const click = (el) => act(async () => { el.click(); });
+    const key = (k) => act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); });
+    const root$ = document.documentElement;
+
+    await db.open();
+    await Promise.all(db.tables.map((t) => t.clear()));
+    await settingsRepo.set('cinemaHideAfter', 1500);
+    await resizeTo(1280, 800);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <UiProvider><PlayerProvider><App /><Probe /></PlayerProvider></UiProvider>
+        </QueryClientProvider>,
+      );
+    });
+    await act(async () => { await ctx.player.playNow({ ...VIDEO, id: 'cinemavid01' }); });
+    await queueRepo.addMany([{ ...VIDEO, id: 'cinemanext1', title: 'The next film' }]);
+    await until(() => ctx.player.status === 'playing', 'playing');
+
+    // a dark room in every theme: the light theme switches to dark for cinema mode, and back after
+    await act(async () => { await settingsRepo.set('theme', 'light'); });
+    await until(() => root$.dataset.theme === 'light', 'the light theme');
+    await key('t');
+    await until(() => root$.dataset.theme === 'dark', 'cinema mode wearing the dark theme');
+    await key('t');
+    await until(() => root$.dataset.theme === 'light', 'the light theme back after cinema mode');
+    await act(async () => { await settingsRepo.set('theme', 'dark'); });
+    await key('t');
+    // ambient glow: the wash on the room and the light around the screen — two tiny canvases the
+    // glow engine paints from YouTube's stills (glowEngine.test.js covers the engine itself)
+    await until(() => host.querySelector('.cinema-light .cinema-glow canvas') && host.querySelector('.cinema-light .cinema-ambient canvas'), 'the light around the screen');
+    expect(host.querySelector('.cinema-glow canvas').width).toBe(12);
+    expect(host.querySelector('.cinema-glow canvas').height).toBe(6);
+    expect(host.querySelector('.cinema-light').dataset.state).toBe('playing');
+    expect(host.querySelector('.cinema-backdrop').dataset.ambient).toBe('bright');
+    expect(host.querySelector('.cinema-grain')).not.toBe(null);
+    // the room's light stays outside the video frame…
+    expect(host.querySelector('[data-stage] .cinema-light, [data-stage] .cinema-grain, [data-stage] .cinema-vignette')).toBe(null);
+    // no screen sharing any more
+    expect(host.querySelector('button[aria-label="Live light"]')).toBe(null);
+    // …the film look (⚠ POLICY_REVIEW) is on the picture: grade, tone, vignette, grain; no bars by default
+    const stage = host.querySelector('main [data-stage]');
+    expect(stage.hasAttribute('data-film')).toBe(true);
+    expect(stage.querySelectorAll('.film-look .film-tone, .film-look .film-vignette, .film-look .film-grain')).toHaveLength(3);
+    expect(stage.querySelector('.film-bar')).toBe(null);
+    await act(async () => { await settingsRepo.set('cinemaLetterbox', true); });
+    await until(() => stage.querySelectorAll('.film-bar').length === 2, 'the letterbox bars');
+    await act(async () => { await settingsRepo.set('cinemaLetterbox', false); await settingsRepo.set('cinemaFilmLook', false); });
+    await until(() => !stage.hasAttribute('data-film') && !stage.querySelector('.film-vignette'), 'film look off');
+    await act(async () => { await settingsRepo.set('cinemaFilmLook', true); });
+
+    // the controls fade after the chosen time while playing…
+    await until(() => root$.dataset.chrome === 'idle', 'the controls to fade');
+    // …but never while paused: the room's lights come up and the bar says "Paused"
+    await act(async () => { yt.state.player.opts.events.onStateChange({ data: 2 }); });
+    await until(() => ctx.player.status === 'paused', 'paused');
+    expect(host.querySelector('.cinema-light').dataset.state).toBe('paused'); // the glow dims to .5
+    expect(root$.dataset.chrome).toBe(undefined);
+    expect(root$.dataset.cinemaPaused).toBe('');
+    await flush(1800);
+    expect(root$.dataset.chrome).toBe(undefined);
+    await act(async () => { yt.state.player.opts.events.onStateChange({ data: 1 }); });
+    await until(() => root$.dataset.cinemaPaused === undefined, 'playing again');
+
+    // F from cinema mode: YouTube's controls take over in full screen — nothing hides (the video
+    // frame keeps the mouse); back from full screen, the fade cycle starts again.
+    let fsEl = null;
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => fsEl });
+    const fsChange = (el) => act(async () => { fsEl = el; document.dispatchEvent(new Event('fullscreenchange')); });
+    await until(() => root$.dataset.chrome === 'idle', 'idle before full screen');
+    await fsChange(stage);
+    expect(root$.dataset.chrome).toBe(undefined);
+    await flush(2100);
+    expect(root$.dataset.chrome).toBe(undefined);
+    await fsChange(null);
+    await until(() => root$.dataset.chrome === 'idle', 'the fade again after full screen');
+    delete document.fullscreenElement;
+
+    // Settings → ambient light off: just the dark room
+    await act(async () => { await settingsRepo.set('cinemaAmbient', 'off'); });
+    await until(() => !host.querySelector('.cinema-glow') && !host.querySelector('.cinema-ambient'), 'no light');
+    await act(async () => { await settingsRepo.set('cinemaAmbient', 'bright'); await settingsRepo.set('cinemaHideAfter', 2500); });
+
+    // Esc leaves cinema mode (and the glow with it)
+    await key('Escape');
+    await until(() => root$.dataset.cinema === undefined && !host.querySelector('.cinema-light'), 'out of cinema mode');
     await act(async () => { root.unmount(); });
     host.remove();
   }, 30_000);

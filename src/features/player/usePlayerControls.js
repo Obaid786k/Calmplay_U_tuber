@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { notify } from '@/lib/notify';
+import { flashOsd } from '@/features/player/osd';
 import { watchUrl } from '@/lib/youtubeUrl';
 
 // Playback speeds offered by Shift + arrow keys (YouTube's own steps).
@@ -120,14 +121,14 @@ export function usePlayerControls({ ytRef, readyRef, currentRef, stageRef, speed
         let speeds = SPEEDS;
         try { const offered = yt.getAvailablePlaybackRates?.(); if (offered?.length) speeds = offered; } catch { /* default list */ }
         // Live streams (and a few videos) only play at normal speed: say so instead of pretending.
-        if (speeds.length <= 1) { notify.info('This video only plays at normal speed', { id: 'speed' }); return; }
+        if (speeds.length <= 1) { flashOsd('Normal speed only'); return; }
         let now = speedRef.current;
         try { now = yt.getPlaybackRate?.() ?? now; } catch { /* keep ours */ }
         const i = speeds.indexOf(now) >= 0 ? speeds.indexOf(now) : speeds.indexOf(1);
         const next = speeds[Math.min(speeds.length - 1, Math.max(0, i + step))];
         speedRef.current = next;
         try { yt.setPlaybackRate(next); } catch { /* not ready */ }
-        notify.info(next === 1 ? 'Speed: normal' : `Speed: ${next}×`, { id: 'speed' });
+        flashOsd(next === 1 ? 'Speed 1× · normal' : `Speed ${next}×`);
       },
 
       /** ↑ / ↓: volume in steps of 5%. Up while muted turns the sound back on first. */
@@ -138,13 +139,33 @@ export function usePlayerControls({ ytRef, readyRef, currentRef, stageRef, speed
         try {
           let v = yt.getVolume?.() ?? 100;
           if (yt.isMuted?.()) {
-            if (step < 0) { notify.info('Muted', { id: 'volume' }); return; }
+            if (step < 0) { flashOsd('Muted'); return; }
             yt.unMute();
           }
           v = Math.max(0, Math.min(100, Math.round((v + step) / 5) * 5));
           yt.setVolume(v);
           if (v === 0) yt.mute();
-          notify.info(v === 0 ? 'Muted' : `Volume ${v}%`, { id: 'volume' });
+          flashOsd(v === 0 ? 'Muted' : `Volume ${v}%`);
+        } catch { /* not ready */ }
+      },
+
+      /** The sound as it is now: { volume 0–100, muted }, or null (not ready). */
+      getSound() {
+        const yt = ready();
+        if (!yt) return null;
+        try { return { volume: Math.round(yt.getVolume?.() ?? 100), muted: !!yt.isMuted?.() }; } catch { return null; }
+      },
+
+      /** A volume slider: 0 mutes, anything above turns the sound back on. No message (you see it). */
+      setVolume(v) {
+        const yt = ready();
+        if (!yt) return;
+        mutedForAutoplayRef.current = false;
+        const volume = Math.max(0, Math.min(100, Math.round(v)));
+        try {
+          if (volume === 0) { yt.mute(); return; }
+          if (yt.isMuted?.()) yt.unMute();
+          yt.setVolume(volume);
         } catch { /* not ready */ }
       },
 
@@ -154,8 +175,8 @@ export function usePlayerControls({ ytRef, readyRef, currentRef, stageRef, speed
         if (!yt) return;
         mutedForAutoplayRef.current = false;
         try {
-          if (yt.isMuted?.()) { yt.unMute(); notify.info(`Sound on · ${yt.getVolume?.() ?? 100}%`, { id: 'volume' }); }
-          else { yt.mute(); notify.info('Muted', { id: 'volume' }); }
+          if (yt.isMuted?.()) { yt.unMute(); flashOsd(`Sound on · ${yt.getVolume?.() ?? 100}%`); }
+          else { yt.mute(); flashOsd('Muted'); }
         } catch { /* not ready */ }
       },
 

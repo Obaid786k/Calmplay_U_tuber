@@ -46,7 +46,9 @@ export async function apiGet(path, { signal } = {}) {
     const retryAfter = Number(res.headers.get('Retry-After'));
     throw new ApiError({
       status: res.status,
-      code: e.code ?? (res.status >= 500 ? 'UPSTREAM_ERROR' : 'UNKNOWN'),
+      // A 404 without our error body: there's no API behind this address (no backend yet,
+      // e.g. the app alone on a static host) — "not available", not a failure to retry.
+      code: e.code ?? (res.status === 404 ? 'NOT_AVAILABLE' : res.status >= 500 ? 'UPSTREAM_ERROR' : 'UNKNOWN'),
       message: e.message ?? res.statusText,
       retryAfterSec: Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null,
       requestId: e.requestId ?? null,

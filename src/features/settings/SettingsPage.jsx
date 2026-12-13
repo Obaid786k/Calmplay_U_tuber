@@ -8,19 +8,20 @@ import { db, deleteAllData, protectStorage, storageInfo } from '@/lib/db';
 import { downloadBackup, readBackupFile, restoreBackup, summarize } from '@/lib/backup';
 import { notify } from '@/lib/notify';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { APP_VERSION, REGIONS, MAX_QUEUE } from '@/config/app';
+import { APP_VERSION, REGIONS, MAX_QUEUE, CINEMA, POLICY_SAFE } from '@/config/app';
 import Dialog from '@/components/ui/Dialog';
 import InstallButton from '@/features/pwa/InstallButton';
 import { useInstallState } from '@/features/pwa/installPrompt';
 import { checkForUpdate } from '@/features/pwa/UpdatePrompt';
 import {
   BackIcon, KeyboardIcon, UserIcon, SunIcon, AutoplayIcon, SearchIcon, HistoryIcon, InfoIcon, CheckIcon, DeleteIcon, AlertIcon,
-  ArchiveIcon, DownloadIcon, UploadIcon,
+  ArchiveIcon, DownloadIcon, UploadIcon, FilmIcon,
 } from '@/components/icons';
 
 const SECTIONS = [
   { id: 'profile', label: 'Profile', Icon: UserIcon },
   { id: 'appearance', label: 'Appearance', Icon: SunIcon },
+  { id: 'cinema', label: 'Cinema mode', Icon: FilmIcon },
   { id: 'playback', label: 'Playback', Icon: AutoplayIcon },
   { id: 'links', label: 'Links & search', Icon: SearchIcon },
   { id: 'privacy', label: 'History & privacy', Icon: HistoryIcon },
@@ -49,7 +50,7 @@ export default function SettingsPage() {
   const { clear: clearHistory, rows: historyRows } = useHistory();
   const { clear: clearQueue, rows: queueRows } = useQueue();
   const { reset } = usePlayer();
-  const { closePage, setShortcutsOpen } = useUi();
+  const { closePage, setShortcutsOpen, toggleFocus } = useUi();
   const installState = useInstallState();
   const [confirm, setConfirm] = useState(false);
   const [active, setActive] = useSectionSpy();
@@ -138,6 +139,46 @@ export default function SettingsPage() {
                 checked={s.reduceMotion === 'on'}
                 onChange={(v) => set('reduceMotion')(v ? 'on' : 'system')}
               />
+            </Card>
+          </Section>
+
+          <Section id="cinema" Icon={FilmIcon} title="Cinema mode" description="A dark theatre around the video (T): the room goes dark and the screen lights it up in the film's colours.">
+            <Card>
+              <Row
+                title="Ambient light"
+                description={{
+                  off: 'Off: just the dark room.',
+                  soft: 'Soft: a gentle light around the screen, in the film\u2019s colours.',
+                  bright: 'Bright: the screen glows into the room in the film\u2019s colours, changing smoothly as it plays (from YouTube\u2019s pictures of the video — no screen sharing).',
+                }[s.cinemaAmbient] ?? ''}
+              >
+                <div className="seg w-56 grid-cols-3" role="radiogroup" aria-label="Ambient light">
+                  {[['off', 'Off'], ['soft', 'Soft'], ['bright', 'Bright']].map(([id, label]) => (
+                    <button key={id} type="button" role="radio" aria-checked={s.cinemaAmbient === id} onClick={() => set('cinemaAmbient')(id)}>{label}</button>
+                  ))}
+                </div>
+              </Row>
+              <ToggleRow title="Film grain" description="A faint, moving grain on the dark room (and on the picture with the film look)." checked={s.cinemaGrain} onChange={set('cinemaGrain')} />
+              <Row title="Hide the cursor after" description="While the video plays and the mouse rests, the cursor and the logo fade. Paused, they stay.">
+                <div className="seg w-56 grid-cols-3" role="radiogroup" aria-label="Hide the cursor after">
+                  {CINEMA.hideAfterChoices.map((ms) => (
+                    <button key={ms} type="button" role="radio" aria-checked={s.cinemaHideAfter === ms} onClick={() => set('cinemaHideAfter')(ms)}>{ms / 1000} s</button>
+                  ))}
+                </div>
+              </Row>
+              {!POLICY_SAFE ? (
+                <>
+                  <div className="flex items-start gap-2.5 border-t border-line bg-warning-soft/40 px-4 py-3 text-xs leading-relaxed text-ink-2" role="note">
+                    <span className="mt-0.5 shrink-0 text-warning"><AlertIcon size={16} /></span>
+                    <span><b className="text-ink">Experimental — may break YouTube&rsquo;s policy.</b> The two options below draw on the YouTube player, which YouTube&rsquo;s API policies don&rsquo;t allow. Fine on your own device for now; to be reviewed before Calmplay is published.</span>
+                  </div>
+                  <ToggleRow title="Film look on the picture" description="Cinema colour (a little more contrast and colour, a teal-and-amber tone), a soft vignette and the grain on the video itself — also in full screen." checked={s.cinemaFilmLook} onChange={set('cinemaFilmLook')} />
+                  <ToggleRow title="Letterbox bars" description="Black bars over the top and bottom of the picture for a wide-screen feel. They cover a little of the picture (and YouTube's own controls)." checked={s.cinemaLetterbox} onChange={set('cinemaLetterbox')} />
+                </>
+              ) : null}
+              <Row title="Try it" description="Opens the player in cinema mode. Leave with T or Esc.">
+                <button type="button" className="btn" onClick={toggleFocus}><FilmIcon size={16} />Open cinema mode</button>
+              </Row>
             </Card>
           </Section>
 

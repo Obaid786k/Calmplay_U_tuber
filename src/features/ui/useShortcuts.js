@@ -3,8 +3,8 @@ import { usePlayer } from '@/features/player/PlayerProvider';
 import { useUi } from '@/features/ui/UiProvider';
 import { shuffleQueue } from '@/features/queue/useQueue';
 import { settingsRepo } from '@/features/settings/settingsRepo';
-import { notify } from '@/lib/notify';
 import { SHEET } from '@/config/app';
+import { flashOsd } from '@/features/player/osd';
 
 /** Shown in the "?" dialog — keep in step with the handlers below. */
 export const SHORTCUTS = [
@@ -25,7 +25,7 @@ export const SHORTCUTS = [
   ['A', 'Autoplay next on / off'],
   ['C', 'Captions on / off'],
   ['Shift + C', 'Copy link'],
-  ['T', 'Cinema mode'],
+  ['T', 'Cinema mode (from full screen too)'],
   ['I', 'Mini player + Browse (I again: big player)'],
   ['O', 'Chapters on / off'],
   ['Shift + S', 'Save to playlist'],
@@ -49,6 +49,14 @@ function typingIn(el) {
   return !['button', 'checkbox', 'radio', 'range', 'submit', 'reset', 'color', 'file'].includes((el.type || 'text').toLowerCase());
 }
 
+/**
+ * Full screen shows only the player. Keys that open something else (cinema mode, a page, a panel,
+ * a text box) set it up first and then leave full screen, so you land straight in it — no flash of
+ * the old layout in between.
+ */
+const leaveFullscreen = () => { if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); };
+const LEAVES_FULLSCREEN = new Set(['/', 'l', 'i', 'o', 'h', 'g', ',', ']', 't']);
+
 const isSpace = (e) => e.code === 'Space' || e.key === ' ' || e.key === 'Spacebar';
 
 /** Controls that use the arrow keys themselves (theme / option pickers, tabs, sliders). */
@@ -60,11 +68,11 @@ const OPEN_MENUS = '[role="menu"], [role="listbox"]';
 const SPACE_OWNERS = 'button, [role="button"], [role="switch"], [role="checkbox"], [role="radio"], [role="tab"], [role^="menuitem"], [role="option"], input, summary, a[href]';
 
 
-/** Flip a boolean setting, reading the stored value at key-press time. */
+/** Flip a boolean player setting, reading the stored value at key-press time (pill on the video). */
 async function toggleSetting(key, onText, offText) {
   const on = !(await settingsRepo.get(key));
   await settingsRepo.set(key, on);
-  notify.info(on ? onText : offText, { id: key });
+  flashOsd(on ? onText : offText);
 }
 
 /**
@@ -142,7 +150,7 @@ export function useShortcuts() {
         // Esc in a text box: leave the box, so the shortcuts work again.
         if (typingIn(document.activeElement)) { document.activeElement.blur(); return; }
         if (u.sheetOpen && window.innerWidth < SHEET.breakpoint) u.setSheetOpen(false); // phones: the bottom sheet first
-        else if (u.focusMode) u.setFocusMode(false);
+        else if (u.focusMode) u.setCinema(false);
         else if (u.mainView !== 'player') u.closePage();
         return;
       }
@@ -170,11 +178,12 @@ export function useShortcuts() {
         m: () => p.toggleMute(),
         n: () => (e.shiftKey ? u.toggleNotes() : p.playNext()),
         p: () => p.playPrevious(),
-        r: () => toggleSetting('repeatOne', 'Repeating this video', 'Repeat off'),
+        r: () => toggleSetting('repeatOne', 'Repeat on', 'Repeat off'),
         s: () => (e.shiftKey ? (p.current ? u.openSave([p.current]) : null) : shuffleQueue()),
         a: () => toggleSetting('autoplayNext', 'Autoplay on', 'Autoplay off'),
         c: () => (e.shiftKey ? p.copyLink() : p.toggleCaptions()),
-        t: () => u.toggleFocus(),
+        // From full screen, T always lands in cinema mode (leaving full screen on the way).
+        t: () => u.setCinema(document.fullscreenElement ? true : !u.focusMode),
         i: () => u.toggleBrowse(),
         o: () => u.toggleChapters(),
         h: () => u.openLibrary(),
@@ -187,6 +196,7 @@ export function useShortcuts() {
       if (!run) return;
       e.preventDefault();
       run();
+      if (LEAVES_FULLSCREEN.has(key) || (key === 'n' && e.shiftKey)) leaveFullscreen();
     }
 
     window.addEventListener('pointerdown', onPointerInput, true);

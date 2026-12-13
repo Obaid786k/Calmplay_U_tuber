@@ -4,6 +4,8 @@ import { formatClock } from '@/lib/format';
 export function friendlyError(err) {
   const code = err?.code;
   switch (code) {
+    case 'NOT_AVAILABLE':
+      return "This isn't available yet. You can still paste YouTube links to play them.";
     case 'VALIDATION_ERROR':
       return "That request didn't look right.";
     case 'VIDEO_NOT_FOUND':

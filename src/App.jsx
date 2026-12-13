@@ -7,7 +7,7 @@ import SideSheet from '@/components/layout/SideSheet';
 import PlayerDock from '@/features/player/PlayerDock';
 import NowPlaying from '@/features/player/NowPlaying';
 import Suggestions from '@/features/player/Suggestions';
-import { CinemaBackdrop, CinemaTopBar, CinemaControls } from '@/features/player/Cinema';
+import { CinemaBackdrop, CinemaTopBar } from '@/features/player/Cinema';
 import OfflineBanner from '@/features/pwa/OfflineBanner';
 import UpdatePrompt from '@/features/pwa/UpdatePrompt';
 import ShortcutsDialog from '@/features/ui/ShortcutsDialog';
@@ -15,6 +15,7 @@ import { ThemeSync, DataUpkeep, ShareHandler, LinkCatcher, WatchLogger } from '@
 import { useShortcuts } from '@/features/ui/useShortcuts';
 import { useUi } from '@/features/ui/UiProvider';
 import { usePlayer } from '@/features/player/PlayerProvider';
+import { useSetting } from '@/features/settings/settingsRepo';
 import { useFocusChrome } from '@/features/ui/useFocusChrome';
 import { RowSkeletons } from '@/components/ui/EmptyState';
 import TooltipLayer from '@/components/ui/TooltipLayer';
@@ -50,9 +51,12 @@ function toastOffsets(mini, rightOffset) {
 
 export default function App() {
   const { focusMode, rightOpen, mainView, saveVideos } = useUi();
-  const { togglePlay } = usePlayer();
+  const { togglePlay, status } = usePlayer();
+  const [hideAfter] = useSetting('cinemaHideAfter');
   useShortcuts();
-  useFocusChrome(focusMode, togglePlay);
+  // A resting mouse lets YouTube's bar hide soon (every view); cinema mode's logo and cursor fade too.
+  // Only while it plays — never while paused / ended / waiting.
+  useFocusChrome(focusMode, togglePlay, { hold: status !== 'playing' && status !== 'buffering', hideAfter });
   const [miniRect, setMiniRect] = useState(null);
   const panelHiddenOnDesktop = focusMode || !rightOpen;
   const pageOpen = mainView !== 'player';
@@ -73,14 +77,13 @@ export default function App() {
             index.css): container-type: size from lg up, where main has a definite height; inline-size
             below. container-type does not affect the fixed mini player (checked in Chromium).
           */}
-          <main data-focus={focusMode || undefined} className="flex min-w-0 shrink-0 flex-col gap-4 px-3 pb-6 pt-3 [container-name:stage] [container-type:inline-size] sm:px-7 sm:pt-5 lg:min-h-0 lg:flex-1 lg:shrink lg:overflow-y-auto lg:[container-type:size]">
+          <main data-focus={focusMode || undefined} className="flex min-w-0 shrink-0 flex-col gap-4 px-3 pb-6 pt-3 [container-name:stage] @container sm:px-7 sm:pt-5 lg:min-h-0 lg:flex-1 lg:shrink lg:overflow-y-auto lg:@container-size">
             {/*
               The player dock is ALWAYS rendered here, first in <main>. Neither it nor any ancestor is
               ever hidden or transformed; with a page open it floats as the mini player instead
               (position: fixed). Only <NowPlaying /> and the pages are swapped.
             */}
             <PlayerDock onMiniRect={setMiniRect} />
-            {focusMode && !pageOpen ? <CinemaControls /> : null}
             {/* Cinema mode: just the video — the info and suggestions step aside (player only hidden: never). */}
             <div className={pageOpen || focusMode ? 'hidden' : 'contents'}>
               <NowPlaying />
