@@ -1,5 +1,5 @@
 import { db } from '@/lib/db';
-import { api } from '@/lib/apiClient';
+import { fetchVideoDetails } from '@/lib/videoDetails';
 import { thumbnailUrl } from '@/lib/youtubeUrl';
 import { DETAILS_MAX_AGE_DAYS, DETAILS_REFRESH_AFTER_DAYS } from '@/config/app';
 
@@ -46,7 +46,7 @@ const blank = (videoId) => ({ title: 'YouTube video', channelId: '', channelTitl
  * @param {{ now?: number, fetchVideos?: (ids: string[]) => Promise<{ items: object[], notFound?: string[] }> }} [opts]
  * @returns {Promise<{ refreshed: number, gone: number, blanked: number }>} rows changed
  */
-export async function refreshStaleDetails({ now = Date.now(), fetchVideos = (ids) => api.videos(ids) } = {}) {
+export async function refreshStaleDetails({ now = Date.now(), fetchVideos = fetchVideoDetails } = {}) {
   const refreshBefore = now - DETAILS_REFRESH_AFTER_DAYS * DAY;
   const expireBefore = now - DETAILS_MAX_AGE_DAYS * DAY;
   const [history, queue, items, notes] = await Promise.all([db.history.toArray(), db.queue.toArray(), db.playlistItems.toArray(), db.notes.toArray()]);

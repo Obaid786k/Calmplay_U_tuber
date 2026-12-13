@@ -189,6 +189,18 @@ export function PlayerProvider({ children }) {
     }
   }, [applyRequest, setErr, setStatus]);
 
+  // Fetch YouTube's player script once the page is idle, not when the first video is asked for:
+  // on a phone that load (two scripts, one after the other) was part of every "first video is slow".
+  useEffect(() => {
+    const preload = () => { loadYouTubeIframeApi().catch(() => { /* tried again when a video starts */ }); };
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(preload, { timeout: 3000 });
+      return () => window.cancelIdleCallback?.(id);
+    }
+    const id = setTimeout(preload, 1500);
+    return () => clearTimeout(id);
+  }, []);
+
   // ---------- start a video ----------
   const start = useCallback((video, { mode = 'play', auto = false, back = false, queueRow = null, retry = false, quiet = false } = {}) => {
     tokenRef.current += 1;
@@ -529,6 +541,17 @@ export function PlayerProvider({ children }) {
           video = { ...video, durationSec: duration };
           setCurrent((c) => (c?.id === video.id ? { ...c, durationSec: duration } : c));
         }
+        // Added without details (no API): the player knows the title and channel of what it plays.
+        if (video.unresolved) {
+          let data = null;
+          try { data = yt?.getVideoData?.(); } catch { /* not ready */ }
+          if (data?.title && (!data.video_id || data.video_id === video.id)) {
+            const known = { title: data.title, channelTitle: data.author || video.channelTitle || '', unresolved: false };
+            video = { ...video, ...known };
+            setCurrent((c) => (c?.id === video.id ? { ...c, ...known } : c));
+            queueRepo.applyDetails({ [video.id]: video });
+          }
+        }
         // YouTube resets the speed for every new video: keep the one the user chose.
         if (speedRef.current !== 1) { try { yt?.setPlaybackRate?.(speedRef.current); } catch { /* not ready */ } }
         // Captions follow the setting on every video (C / the CC button / Settings). YouTube
@@ -584,6 +607,15 @@ export function PlayerProvider({ children }) {
       let at = 0;
       try { at = Math.floor(ytRef.current?.getCurrentTime?.() || 0); } catch { /* not ready */ }
       start({ ...video, startSeconds: at || video.startSeconds || 0 }, { mode: 'play', auto: req.auto, back: true, queueRow: queueRowRef.current, retry: true });
+      return;
+    }
+
+    // The next video, started by the app (not a tap), never got going even after the retry: on
+    // phones that is the browser holding back a start without a tap — not a broken video. Wait
+    // for a tap instead of skipping, which skipped through the whole queue one by one.
+    if (code === 'STALLED' && req?.auto && !startedRef.current) {
+      setStatus('paused');
+      setNote({ kind: 'info', text: 'Tap play to start the next video.' });
       return;
     }
 

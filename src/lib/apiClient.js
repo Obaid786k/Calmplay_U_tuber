@@ -11,12 +11,21 @@ export class ApiError extends Error {
   }
 }
 
+// Set by the first "no API at this address" answer (see below). From then on every call fails the
+// same way at once: on a phone each extra round trip only delayed playback (a pasted link waited
+// for its details before it started). Kept until the page is reloaded.
+let unavailable = null;
+
+/** Forget a "not available" answer (tests; a page reload does the same). */
+export function resetApiAvailability() { unavailable = null; }
+
 /**
  * GET a JSON endpoint of our backend. Never call fetch for the API anywhere else.
  * @param {string} path e.g. "/videos?ids=a,b"
  * @param {{ signal?: AbortSignal }} [opts]
  */
 export async function apiGet(path, { signal } = {}) {
+  if (unavailable) throw new ApiError(unavailable);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new DOMException('Timeout', 'TimeoutError')), API_TIMEOUT_MS);
   const onAbort = () => controller.abort(signal.reason);
@@ -44,11 +53,17 @@ export async function apiGet(path, { signal } = {}) {
   if (!res.ok) {
     const e = body?.error ?? {};
     const retryAfter = Number(res.headers.get('Retry-After'));
+    // Our API's codes look like VIDEO_NOT_FOUND. A 404 without one — no body, or a host's own
+    // ({"error":{"code":"404"}} from Vercel when JSON is asked for; "NOT_FOUND" elsewhere) — means
+    // there's no API behind this address yet: "not available", not a failure to retry.
+    const ours = typeof e.code === 'string' && /^[A-Z][A-Z_]+$/.test(e.code) && e.code !== 'NOT_FOUND';
+    if (res.status === 404 && !ours) {
+      unavailable = { status: 404, code: 'NOT_AVAILABLE', message: e.message ?? res.statusText };
+      throw new ApiError(unavailable);
+    }
     throw new ApiError({
       status: res.status,
-      // A 404 without our error body: there's no API behind this address (no backend yet,
-      // e.g. the app alone on a static host) — "not available", not a failure to retry.
-      code: e.code ?? (res.status === 404 ? 'NOT_AVAILABLE' : res.status >= 500 ? 'UPSTREAM_ERROR' : 'UNKNOWN'),
+      code: e.code ?? (res.status >= 500 ? 'UPSTREAM_ERROR' : 'UNKNOWN'),
       message: e.message ?? res.statusText,
       retryAfterSec: Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null,
       requestId: e.requestId ?? null,

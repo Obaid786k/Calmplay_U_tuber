@@ -177,6 +177,11 @@ describe('pages, the floating mini player and the video', () => {
     untouched();
     expect(yt.calls).toEqual(before);
 
+    // ---- reload / close while a video is on: the browser asks first ----
+    const leave = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(true);
+
     // ---- 1. open the Library (H, History tab): mini player at the saved position, still playing ----
     await press('h');
     await until(() => host.querySelector('#library-title'), 'the Library page');
@@ -1527,6 +1532,26 @@ describe('notes, stats and the phone gestures', () => {
     await pointer(grab, 'pointermove', 200, 260);
     await pointer(grab, 'pointerup', 200, 260);
     await until(() => !sheet.hasAttribute('data-open'), 'the sheet closed by dragging');
+    // a finger anywhere on the sheet (here: the tabs) pulls it down too, following the finger
+    const finger = async (el, type, y) => {
+      const e = new Event(type, { bubbles: true, cancelable: true });
+      const pt = { clientX: 200, clientY: y };
+      Object.defineProperty(e, 'touches', { value: type === 'touchend' ? [] : [pt] });
+      Object.defineProperty(e, 'changedTouches', { value: [pt] });
+      await act(async () => { el.dispatchEvent(e); });
+      return e;
+    };
+    await click(host.querySelector('nav[data-bottom-nav] button[aria-label^="Queue"]'));
+    await until(() => sheet.hasAttribute('data-open'), 'the sheet open for the finger');
+    const tabs = sheet.querySelector('[role="tablist"]');
+    await finger(tabs, 'touchstart', 300);
+    await finger(tabs, 'touchmove', 320);
+    const pulled = await finger(tabs, 'touchmove', 380);
+    expect(pulled.defaultPrevented).toBe(true); // no page scroll / pull-to-refresh meanwhile
+    expect(sheet.style.transform).toBe('translateY(60px)');
+    await finger(tabs, 'touchend', 470);
+    await until(() => !sheet.hasAttribute('data-open'), 'the sheet closed by the finger');
+    expect(sheet.style.transform).toBe('');
 
     // ---- phones: the mini player — swipe up = big player, swipe down = close, tap = big player
     const touch = () => host.querySelector('[data-mini-touch]');

@@ -17,12 +17,14 @@ const TIMEOUT_MS = 15_000;
 export async function fetchPlaylistVideoIds(listId, { timeoutMs = TIMEOUT_MS } = {}) {
   const YT = await loadYouTubeIframeApi();
   return new Promise((resolve, reject) => {
-    // Off screen and inert — but laid out (a display:none iframe may never load).
+    // Invisible and inert, but INSIDE the screen, behind the page: phone browsers slow down (or
+    // hold back) a cross-origin frame that is off screen, and the list then took many seconds.
+    // Laid out, not display:none (a display:none iframe may never load).
     const holder = document.createElement('div');
     holder.setAttribute('aria-hidden', 'true');
     holder.setAttribute('inert', '');
     holder.dataset.playlistReader = '';
-    holder.style.cssText = 'position:fixed;left:-10000px;top:0;width:320px;height:180px;opacity:0;pointer-events:none;';
+    holder.style.cssText = 'position:fixed;left:0;top:0;z-index:-1;width:320px;height:180px;opacity:0;pointer-events:none;overflow:hidden;';
     const mount = document.createElement('div');
     holder.appendChild(mount);
     document.body.appendChild(holder);

@@ -9,6 +9,8 @@ import { SHARED_TEXT } from '@/features/ui/shareTarget';
 import { looksLikeLink } from '@/lib/youtubeUrl';
 import { LinkIcon } from '@/components/icons';
 import { useUi } from '@/features/ui/UiProvider';
+import { usePlayer } from '@/features/player/PlayerProvider';
+import { leaveAllowed } from '@/lib/leaveGuard';
 
 /**
  * Applies the theme and motion setting to <html>.
@@ -199,3 +201,25 @@ export function LinkCatcher() {
 
 // The watch-time log behind Stats (features/stats/watchLog.js).
 export { WatchLogger } from '@/features/stats/watchLog';
+
+/**
+ * Reload (pull-to-refresh, the reload button) or closing the tab while a video is on asks first —
+ * the browser's own "Reload site?" box (its wording can't be changed). Nothing is lost either way
+ * (queue, history and the position are saved), but the video stops. iPhone Safari never shows
+ * this box. The app's own reloads (update, crash) don't ask: see lib/leaveGuard.
+ */
+export function LeaveGuard() {
+  const { current } = usePlayer();
+  const on = !!current;
+  useEffect(() => {
+    if (!on) return undefined;
+    const onBeforeUnload = (e) => {
+      if (leaveAllowed()) return;
+      e.preventDefault();
+      e.returnValue = ''; // older browsers need this to show the box
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [on]);
+  return null;
+}

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { notify } from '@/lib/notify';
+import { allowLeave } from '@/lib/leaveGuard';
 
 let registration = null;
 
@@ -21,7 +22,7 @@ export default function UpdatePrompt() {
     if (!needRefresh) return;
     notify.info('A new version is ready', {
       id: 'update',
-      action: { label: 'Refresh', onClick: () => updateServiceWorker(true) },
+      action: { label: 'Refresh', onClick: () => { allowLeave(); updateServiceWorker(true); } },
     });
   }, [needRefresh, updateServiceWorker]);
 

@@ -1,19 +1,37 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useUi } from '@/features/ui/UiProvider';
 import { SHEET } from '@/config/app';
 import { cn } from '@/lib/cn';
+
+// Touches that belong to something else: typing, sliders, the queue's reorder handles (touch-none).
+const NOT_A_SHEET_DRAG = 'input, textarea, select, [contenteditable="true"], .touch-none, [data-no-sheet-drag]';
+
+/** The element that scrolls under `el` inside the sheet (or null): the drag waits for its top. */
+function scrollerOf(el, sheet) {
+  for (let n = el; n && n !== sheet; n = n.parentElement) {
+    const oy = getComputedStyle(n).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && n.scrollHeight > n.clientHeight + 1) return n;
+  }
+  return null;
+}
 
 /**
  * Holds the side panel (queue, recent, search results, chapters, notes). From tablet up it's the
  * normal column / block — nothing here changes it. On phones (CSS, below SHEET.breakpoint) it's a
  * bottom sheet like YouTube's "Up next": opened from the bottom bar (Queue) or by anything that
- * shows the panel, closed by dragging the handle down, tapping outside, Esc or Back.
+ * shows the panel, closed by dragging it down, tapping outside, Esc or Back.
+ *
+ * Dragging (phones): a finger anywhere on the sheet pulls it down — on the handle and the tabs
+ * at once, on a list once that list is scrolled to its top (otherwise the list scrolls, as usual).
+ * The sheet follows the finger directly (style, no re-render per frame), so it stays smooth.
  */
 export default function SideSheet({ hiddenOnDesktop, children }) {
   const { sheetOpen, setSheetOpen } = useUi();
-  const [dy, setDy] = useState(0);
-  const drag = useRef(null);
+  const sheetRef = useRef(null);
+  const scrimRef = useRef(null);
   const moved = useRef(false);
+  const openRef = useRef(sheetOpen);
+  openRef.current = sheetOpen;
 
   const isPhone = () => window.innerWidth < SHEET.breakpoint;
   const close = () => setSheetOpen(false);
@@ -31,8 +49,90 @@ export default function SideSheet({ hiddenOnDesktop, children }) {
     };
   }, [sheetOpen, setSheetOpen]);
 
+  // ---- following the finger / mouse ----
+  const follow = (dy) => {
+    const sheet = sheetRef.current;
+    if (!sheet) return;
+    sheet.dataset.dragging = 'true';
+    sheet.style.transform = `translateY(${dy}px)`;
+    const scrim = scrimRef.current;
+    if (scrim) {
+      scrim.style.transition = 'none';
+      scrim.style.opacity = String(Math.max(0, 1 - dy / (sheet.offsetHeight || 1)));
+    }
+  };
+  /** Let go: close when pulled far or flicked, otherwise glide back. Both animate from where it is. */
+  const release = (dy, speed) => {
+    const sheet = sheetRef.current;
+    if (!sheet) return;
+    delete sheet.dataset.dragging;
+    sheet.style.transform = '';
+    const scrim = scrimRef.current;
+    if (scrim) { scrim.style.transition = ''; scrim.style.opacity = ''; }
+    if (dy > SHEET.closePx || speed > SHEET.closeSpeed) close();
+  };
+
+  // Touch: on the whole sheet. Native listeners, because a drag must cancel the page's own
+  // scrolling / pull-to-refresh (preventDefault), which React's passive touch handlers can't.
+  useEffect(() => {
+    const sheet = sheetRef.current;
+    if (!sheet) return undefined;
+    let t = null; // the touch being followed
+
+    const onStart = (e) => {
+      t = null;
+      if (!openRef.current || !isPhone() || e.touches.length !== 1 || e.target.closest?.(NOT_A_SHEET_DRAG)) return;
+      moved.current = false;
+      const p = e.touches[0];
+      const scroller = scrollerOf(e.target, sheet);
+      t = { x: p.clientX, y: p.clientY, scroller, top: scroller ? scroller.scrollTop : 0, on: false, samples: [] };
+    };
+    const onMove = (e) => {
+      if (!t) return;
+      const p = e.touches[0];
+      const dy = p.clientY - t.y;
+      const dx = p.clientX - t.x;
+      if (!t.on) {
+        if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) { t = null; return; } // sideways
+        if (dy < -6) { t = null; return; } // scrolling the list up
+        // Down: a drag only when nothing above has to scroll first.
+        if (dy > 6 && (!t.scroller || (t.top <= 0 && t.scroller.scrollTop <= 0))) {
+          t.on = true;
+          t.y = p.clientY; // start from here: no jump of the first few pixels
+          moved.current = true;
+        } else return;
+      }
+      if (e.cancelable) e.preventDefault(); // no list scroll, no pull-to-refresh
+      t.samples.push([p.clientY, e.timeStamp]);
+      if (t.samples.length > 5) t.samples.shift();
+      follow(Math.max(0, p.clientY - t.y));
+    };
+    const onEnd = (e) => {
+      if (!t?.on) { t = null; return; }
+      const last = e.changedTouches[0];
+      const dy = Math.max(0, last.clientY - t.y);
+      const [y0, t0] = t.samples[0] ?? [last.clientY, e.timeStamp];
+      const speed = (last.clientY - y0) / Math.max(1, e.timeStamp - t0); // px per ms, last moments
+      t = null;
+      if (e.type === 'touchcancel') release(0, 0); else release(dy, speed);
+    };
+
+    sheet.addEventListener('touchstart', onStart, { passive: true });
+    sheet.addEventListener('touchmove', onMove, { passive: false });
+    sheet.addEventListener('touchend', onEnd);
+    sheet.addEventListener('touchcancel', onEnd);
+    return () => {
+      sheet.removeEventListener('touchstart', onStart);
+      sheet.removeEventListener('touchmove', onMove);
+      sheet.removeEventListener('touchend', onEnd);
+      sheet.removeEventListener('touchcancel', onEnd);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Mouse / pen: the handle only (a narrow desktop window). Touch is handled above.
+  const drag = useRef(null);
   const onPointerDown = (e) => {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.pointerType === 'touch' || (e.pointerType === 'mouse' && e.button !== 0)) return;
     e.currentTarget.setPointerCapture?.(e.pointerId);
     drag.current = { id: e.pointerId, y: e.clientY, t: performance.now() };
     moved.current = false;
@@ -42,7 +142,7 @@ export default function SideSheet({ hiddenOnDesktop, children }) {
     if (!d || d.id !== e.pointerId) return;
     const y = Math.max(0, e.clientY - d.y);
     if (y > 4) moved.current = true;
-    setDy(y);
+    follow(y);
   };
   const onPointerUp = (e) => {
     const d = drag.current;
@@ -50,18 +150,16 @@ export default function SideSheet({ hiddenOnDesktop, children }) {
     drag.current = null;
     const y = Math.max(0, e.clientY - d.y);
     const speed = y / Math.max(1, performance.now() - d.t);
-    setDy(0);
-    if (e.type === 'pointerup' && (y > SHEET.closePx || speed > SHEET.closeSpeed)) close();
+    if (e.type === 'pointerup') release(y, speed); else release(0, 0);
   };
 
   return (
     <>
-      <div className="sheet-scrim" data-open={sheetOpen || undefined} onClick={close} aria-hidden="true" />
+      <div ref={scrimRef} className="sheet-scrim" data-open={sheetOpen || undefined} onClick={close} aria-hidden="true" />
       <div
+        ref={sheetRef}
         className={cn('side-sheet flex shrink-0 lg:min-h-0 lg:shrink', hiddenOnDesktop && 'lg:hidden')}
         data-open={sheetOpen || undefined}
-        data-dragging={dy ? 'true' : undefined}
-        style={dy ? { transform: `translateY(${dy}px)` } : undefined}
       >
         <button
           type="button"

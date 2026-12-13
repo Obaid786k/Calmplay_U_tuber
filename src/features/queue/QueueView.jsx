@@ -8,7 +8,7 @@ import { usePlayer } from '@/features/player/PlayerProvider';
 import { useSetting } from '@/features/settings/settingsRepo';
 import { useUi } from '@/features/ui/UiProvider';
 import { useAddLinks } from '@/features/link-input/useAddLinks';
-import { api } from '@/lib/apiClient';
+import { fetchVideoDetails } from '@/lib/videoDetails';
 import { formatTotal } from '@/lib/format';
 import VideoRow from '@/components/ui/VideoRow';
 import EmptyState, { RowSkeletons } from '@/components/ui/EmptyState';
@@ -215,21 +215,33 @@ function AddPopover({ onClose }) {
   );
 }
 
-/** Rows added while offline get their real titles once the server answers. */
+// Videos being looked up right now: one request each, however often the queue re-renders.
+const lookingUp = new Set();
+
+/**
+ * Rows added without details (offline, or no API: e.g. a playlist link) get their real titles.
+ * Without an API they come one by one (YouTube oEmbed), so each row fills in as soon as its title
+ * is known; the next ones are asked for as rows fill in.
+ */
 function useResolveUnresolved(rows) {
-  const ids = rows.filter((r) => r.unresolved).map((r) => r.videoId).slice(0, 50);
+  const ids = rows.filter((r) => r.unresolved && !lookingUp.has(r.videoId)).map((r) => r.videoId).slice(0, 50);
   const key = ids.join(',');
   useEffect(() => {
     if (!key) return undefined;
-    let cancelled = false;
+    const apply = (items) => queueRepo.applyDetails(Object.fromEntries(items.map((v) => [v.id, v])));
     const run = async () => {
+      const list = key.split(',').filter((id) => !lookingUp.has(id));
+      if (!list.length) return;
+      list.forEach((id) => lookingUp.add(id));
       try {
-        const res = await api.videos(key.split(','));
-        if (!cancelled) await queueRepo.applyDetails(Object.fromEntries(res.items.map((v) => [v.id, v])));
-      } catch { /* still offline; try again on "online" */ }
+        const res = await fetchVideoDetails(list, { onItems: apply });
+        await apply(res.items); // the API's answer (oEmbed rows are filled in already)
+      } catch { /* still offline; try again on "online" */ } finally {
+        list.forEach((id) => lookingUp.delete(id));
+      }
     };
     run();
     window.addEventListener('online', run);
-    return () => { cancelled = true; window.removeEventListener('online', run); };
+    return () => window.removeEventListener('online', run);
   }, [key]);
 }

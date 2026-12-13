@@ -1,4 +1,5 @@
 import { Component } from 'react';
+import { allowLeave } from '@/lib/leaveGuard';
 
 /**
  * Last line of defence: if anything below throws while rendering, show a calm card with
@@ -35,7 +36,7 @@ export default class ErrorBoundary extends Component {
           </code>
           <div className="flex justify-end gap-2">
             <button type="button" className="btn" onClick={() => this.setState({ error: null })}>Try again</button>
-            <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>Reload</button>
+            <button type="button" className="btn btn-primary" onClick={() => { allowLeave(); window.location.reload(); }}>Reload</button>
           </div>
         </div>
       </div>
