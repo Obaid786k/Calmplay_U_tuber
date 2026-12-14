@@ -192,7 +192,7 @@ function SortableItem({ row, index, isCurrent, playing, selection, onPlay, onSav
               {...attributes}
               {...listeners}
               aria-label={`Reorder ${row.title}`}
-              className="flex h-8 w-4 shrink-0 cursor-grab touch-none items-center justify-center border-0 bg-transparent p-0 text-ink-muted active:cursor-grabbing"
+              className="reorder-handle flex h-8 w-4 shrink-0 cursor-grab touch-none items-center justify-center border-0 bg-transparent p-0 text-ink-muted active:cursor-grabbing"
             >
               <DragIcon size={14} />
             </button>

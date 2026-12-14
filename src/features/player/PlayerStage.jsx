@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { usePlayer } from '@/features/player/PlayerProvider';
+import { usePlayer, isPlayingStatus } from '@/features/player/PlayerProvider';
+import { MINI_PLAYER as M } from '@/config/app';
 import { usePlaybackClock } from '@/features/player/usePlaybackClock';
 import { WaveIcon } from '@/components/icons';
 import { useUi } from '@/features/ui/UiProvider';
@@ -43,6 +44,7 @@ export default function PlayerStage({ mini = false, animateSize = false }) {
       {cinema ? <CinemaFilmLook /> : null}
       {fullscreen && current ? <FullscreenProgress /> : null}
       {fullscreen && current && touchScreen() ? <FullscreenGrip stageRef={stageRef} /> : null}
+      {!mini && current && touchScreen() ? <VideoSwipe stageRef={stageRef} fullscreen={fullscreen} /> : null}
       {current ? <PlayerOsd mini={mini} /> : null}
       {!current ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
@@ -134,5 +136,87 @@ function FullscreenGrip({ stageRef }) {
     <div className="fs-grip" aria-hidden="true" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
       <span />
     </div>
+  );
+}
+
+/**
+ * Touch screens, on the video itself (like the YouTube app): swipe up = full screen, swipe down
+ * in full screen = leave it. The video is YouTube's frame, so a finger on it never reaches us;
+ * this see-through layer catches it instead — but only while the video plays and YouTube's own
+ * controls have hidden (a while after the last touch on the video). Taps belong to YouTube: a tap
+ * here moves the layer away at once, so the next tap shows YouTube's controls.
+ */
+function VideoSwipe({ stageRef, fullscreen }) {
+  const { status, toggleFullscreen } = usePlayer();
+  const playing = isPlayingStatus(status);
+  const [armed, setArmed] = useState(false);
+  const timer = useRef(0);
+  const g = useRef(null);
+  const restRef = useRef(() => {});
+
+  // Every touch on the video (YouTube's frame takes focus: the window blurs) starts the wait again.
+  useEffect(() => {
+    const rest = () => {
+      setArmed(false);
+      clearTimeout(timer.current);
+      if (playing) timer.current = setTimeout(() => setArmed(true), M.videoSwipeIdleMs);
+    };
+    rest();
+    window.addEventListener('blur', rest);
+    restRef.current = rest;
+    return () => {
+      clearTimeout(timer.current);
+      window.removeEventListener('blur', rest);
+    };
+  }, [playing]);
+
+  const picture = () => stageRef.current?.firstElementChild;
+  const follow = (y, glide = false) => {
+    const el = picture();
+    if (!el) return;
+    el.style.transition = glide ? 'transform .2s cubic-bezier(.2,.8,.2,1)' : 'none';
+    // Full screen: the picture follows a pull down; otherwise it lifts a little toward full screen.
+    const t = fullscreen ? Math.max(0, y) * 0.5 : Math.min(0, y) * 0.25;
+    el.style.transform = t ? `translateY(${t}px) scale(${fullscreen ? 1 - Math.min(0.08, t / 1000) : 1 + Math.min(0.04, -t / 600)})` : '';
+    if (glide) setTimeout(() => { if (el.style.transition.startsWith('transform')) el.style.transition = ''; }, 240);
+  };
+  const onDown = (e) => {
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    g.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: false };
+  };
+  const onMove = (e) => {
+    const d = g.current;
+    if (d?.id !== e.pointerId) return;
+    const y = e.clientY - d.sy;
+    if (!d.moved && Math.hypot(e.clientX - d.sx, y) > 10) d.moved = true;
+    if (d.moved && Math.abs(y) >= Math.abs(e.clientX - d.sx)) follow(y);
+  };
+  const onUp = (e) => {
+    const d = g.current;
+    if (d?.id !== e.pointerId) return;
+    g.current = null;
+    const x = e.clientX - d.sx;
+    const y = e.clientY - d.sy;
+    const speed = y / Math.max(1, performance.now() - d.t);
+    follow(0, true);
+    if (e.type !== 'pointerup') return;
+    if (!d.moved) { restRef.current(); return; } // a tap: out of the way, the next one is YouTube's
+    if (Math.abs(x) > Math.abs(y)) return;
+    const far = Math.abs(y) > M.videoSwipePx || Math.abs(speed) > M.swipeSpeed;
+    if (!far) return;
+    if (fullscreen && y > 0) document.exitFullscreen?.().catch(() => {});
+    else if (!fullscreen && y < 0) toggleFullscreen();
+  };
+  if (!armed) return null;
+  return (
+    <div
+      className="video-swipe"
+      data-video-swipe
+      aria-hidden="true"
+      onPointerDown={onDown}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={onUp}
+    />
   );
 }

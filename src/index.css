@@ -382,6 +382,8 @@ kbd {
 .player-grip > span { width: 40px; height: 4px; border-radius: 4px; background: var(--line-strong); transition: width .2s var(--ease), background-color .2s var(--ease); }
 .player-grip:active > span { width: 56px; background: var(--ink-muted); }
 /* Touch screens in full screen: a strip along the top edge — swipe down to leave (PlayerStage). */
+/* Touch screens: catches a swipe on the video once YouTube's controls have hidden (PlayerStage). */
+.video-swipe { position: absolute; inset: 0; z-index: 2; touch-action: none; -webkit-tap-highlight-color: transparent; }
 .fs-grip { position: absolute; left: 0; right: 0; top: 0; height: 44px; z-index: 3; display: flex; justify-content: center; padding-top: 6px; touch-action: none; }
 .fs-grip > span { width: 36px; height: 4px; border-radius: 4px; background: rgb(255 255 255 / .35); }
 .fs-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; pointer-events: none; z-index: 2; background: rgba(255, 255, 255, .12); }
@@ -622,13 +624,14 @@ main:has([data-suggestions="open"]) { --np-sugg: 140px; }
 }
 /* Below lg the width decides (main scrolls with the page), with two height guards:
    tablets — never taller than 70 % of the screen; phones on their side (≤ 500px tall) — the
-   whole height but 24px, centred, so the video is never taller than the screen.
+   whole video fits on screen UNDER the top bar (68px bar + 20px above it + 16px below), centred,
+   so nothing of it is cut when the page opens (swipe up on it for full screen).
    (vh first, then svh for browsers that know it: the small viewport, toolbars shown.) */
 @media (min-width: 40rem) and (max-width: 63.99rem) {
   .player-fit { width: min(100%, calc(70vh * 16 / 9), 1920px); width: min(100%, calc(70svh * 16 / 9), 1920px); }
 }
 @media (max-width: 63.99rem) and (max-height: 500px) and (orientation: landscape) {
-  .player-fit { width: min(100%, calc((100vh - 24px) * 16 / 9)); width: min(100%, calc((100svh - 24px) * 16 / 9)); }
+  .player-fit { width: min(100%, calc((100vh - 104px) * 16 / 9)); width: min(100%, calc((100svh - 104px) * 16 / 9)); }
 }
 
 /* ---------- Aurora: paper canvas ----------
@@ -733,9 +736,27 @@ main:has([data-suggestions="open"]) { --np-sugg: 140px; }
   }
   .side-sheet[data-open] { transform: none; visibility: visible; transition: transform .32s var(--ease); }
   .side-sheet[data-dragging] { transition: none; }
-  /* Lists in the sheet don't hand their scroll on to the page (no pull-to-refresh, no page scroll). */
-  .side-sheet, .side-sheet * { overscroll-behavior-y: contain; }
+  /* Lists in the sheet don't hand their scroll on to the page, and pulling at the top scrolls nothing
+     (no glow / stretch): the sheet follows the finger instead (SideSheet). */
+  .side-sheet, .side-sheet * { overscroll-behavior-y: none; }
   .side-sheet > aside { flex: 1 1 auto; min-height: 0; border-top: 0; padding-top: 2px; }
   .sheet-grab { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 100%; height: 26px; padding: 0; border: 0; background: var(--panel); cursor: grab; touch-action: none; }
   .sheet-grab > span { width: 40px; height: 4px; border-radius: 4px; background: var(--line-strong); }
+}
+
+/* ---------- Phones: the top bar's two fields ---------- */
+/* They share ~180px. Less padding, and the one you type in takes the whole row (the logo and the
+   buttons step aside until you leave it); the other shrinks to its icon — a tap there switches. */
+@media (max-width: 639.98px) {
+  .topbar-box .field { padding-inline: 10px; gap: 6px; }
+  header:has(.topbar-box input:focus) > :not(.topbar-box) { display: none; }
+  .topbar-box:has(input:focus) .field:not(:focus-within) { flex: 0 0 40px; justify-content: center; padding-inline: 0; }
+  .topbar-box:has(input:focus) .field:not(:focus-within) input { position: absolute; width: 1px; opacity: 0; pointer-events: none; }
+}
+
+/* ---------- Touch screens: small controls get a finger-sized hit area (same look) ---------- */
+@media (pointer: coarse) {
+  [data-mini-bar] .ib-sm, .reorder-handle { position: relative; }
+  [data-mini-bar] .ib-sm::after { content: ''; position: absolute; inset: -5px -3px; } /* from inside its 1px border: 36 × 34 */
+  .reorder-handle::after { content: ''; position: absolute; inset: -6px -8px; }
 }

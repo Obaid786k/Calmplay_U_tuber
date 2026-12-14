@@ -102,6 +102,10 @@ export const MINI_PLAYER = {
   flipMs: 280,
   swipePx: 56,            // phones: swipe the mini player this far up (big player) or down (close)
   swipeSpeed: 0.6,        // …or flick it faster than this (px per ms)
+  // Touch screens, on the video itself: swipe up = full screen, swipe down = leave it. Taps there
+  // belong to YouTube, so this only catches the finger once YouTube's own controls have hidden.
+  videoSwipeIdleMs: 3000, // that long after the last touch on the video, while it plays
+  videoSwipePx: 50,       // swipe this far…
 };
 
 // Phones: the side panel (queue, recent, chapters, notes) is a bottom sheet.

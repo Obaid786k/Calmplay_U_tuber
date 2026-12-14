@@ -49,6 +49,18 @@ export default function SideSheet({ hiddenOnDesktop, children }) {
     };
   }, [sheetOpen, setSheetOpen]);
 
+  // Phones: while the sheet is open the page behind it stays put — no scroll, no pull-to-refresh.
+  // That's what lets the touch listeners below be passive: the browser never waits for us before
+  // it scrolls a list, so a finger on the sheet never "sticks" for a moment.
+  useEffect(() => {
+    if (!sheetOpen || !isPhone()) return undefined;
+    const root = document.documentElement.style;
+    const before = [root.overflow, root.overscrollBehaviorY];
+    root.overflow = 'hidden';
+    root.overscrollBehaviorY = 'none';
+    return () => { [root.overflow, root.overscrollBehaviorY] = before; };
+  }, [sheetOpen]);
+
   // ---- following the finger / mouse ----
   // At most one style write per frame (the newest position wins): smooth even when the phone is busy.
   const frame = useRef({ busy: false, dy: null });
@@ -102,8 +114,8 @@ export default function SideSheet({ hiddenOnDesktop, children }) {
     if (closing) close();
   };
 
-  // Touch: on the whole sheet. Native listeners, because a drag must cancel the page's own
-  // scrolling / pull-to-refresh (preventDefault), which React's passive touch handlers can't.
+  // Touch: on the whole sheet, all passive (see above). A pull down on a list at its top scrolls
+  // nothing (overscroll-behavior in index.css), so the sheet can simply follow it.
   useEffect(() => {
     const sheet = sheetRef.current;
     if (!sheet) return undefined;
@@ -127,19 +139,18 @@ export default function SideSheet({ hiddenOnDesktop, children }) {
       const dy = p.clientY - t.y;
       const dx = p.clientX - t.x;
       if (!t.on) {
-        // Decided on the very first move, before the browser starts scrolling: once a scroll has
-        // begun, the drag can no longer stop it and the two fight (the sheet "sticks").
+        // Decided on the very first move: a list that's scrolling stays a scroll.
         if (Math.abs(dx) > Math.abs(dy)) { if (Math.abs(dx) > 4) t = null; return; } // sideways
         if (dy < 0) { t = null; return; } // scrolling the list
         if (dy === 0) return;
         if (t.scroller && (t.top > 0 || t.scroller.scrollTop > 0)) { t = null; return; } // the list scrolls back up first
         t.on = true;
-        t.y = p.clientY; // follow from here: no jump
         moved.current = true;
-        if (e.cancelable) e.preventDefault();
+        // The list can't scroll back under the finger while the sheet moves (finger going up again).
+        if (t.scroller) { t.overflow = t.scroller.style.overflowY; t.scroller.style.overflowY = 'hidden'; }
+        paint(dy); // at once, from where the finger first landed: the sheet is under it from the start
         return;
       }
-      if (e.cancelable) e.preventDefault(); // no list scroll, no pull-to-refresh
       t.samples.push([p.clientY, e.timeStamp]);
       if (t.samples.length > 5) t.samples.shift();
       const y = p.clientY - t.y;
@@ -148,6 +159,7 @@ export default function SideSheet({ hiddenOnDesktop, children }) {
     const onEnd = (e) => {
       lastEnd = performance.now();
       if (!t?.on) { t = null; return; }
+      if (t.scroller) t.scroller.style.overflowY = t.overflow ?? '';
       const last = e.changedTouches[0];
       const dy = Math.max(0, last.clientY - t.y);
       const [y0, t0] = t.samples[0] ?? [last.clientY, e.timeStamp];
@@ -166,9 +178,9 @@ export default function SideSheet({ hiddenOnDesktop, children }) {
     };
 
     sheet.addEventListener('touchstart', onStart, { passive: true });
-    sheet.addEventListener('touchmove', onMove, { passive: false });
-    sheet.addEventListener('touchend', onEnd);
-    sheet.addEventListener('touchcancel', onEnd);
+    sheet.addEventListener('touchmove', onMove, { passive: true });
+    sheet.addEventListener('touchend', onEnd, { passive: true });
+    sheet.addEventListener('touchcancel', onEnd, { passive: true });
     sheet.addEventListener('click', onClick, true);
     return () => {
       sheet.removeEventListener('touchstart', onStart);

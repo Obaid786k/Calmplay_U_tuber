@@ -33,8 +33,16 @@ function savePos(p) {
 }
 
 /** Outer size of the mini player (1px border, bar, then a 16:9 video). */
-function miniSize(vw) {
-  const w = vw < M.phoneBreakpoint ? Math.round(vw * M.phoneWidthVw) : M.width;
+const touchScreen = () => !!window.matchMedia?.('(pointer: coarse)').matches;
+/** A phone on its side: wider than the phone breakpoint, but short and touch — still a phone. */
+const shortTouch = (vw, vh) => vh < 500 && vw > vh && touchScreen();
+
+function miniSize(vw, vh) {
+  const base = vw < M.phoneBreakpoint ? Math.round(vw * M.phoneWidthVw) : M.width;
+  // Touch screens that are short (a phone on its side): at most ~45% of the height, so it never
+  // covers half the screen. Desktop windows keep their size (the mouse can move it anywhere).
+  const byHeight = touchScreen() ? Math.round(((vh * 0.45 - M.barHeight - 2) * 16) / 9 + 2) : Infinity;
+  const w = Math.max(160, Math.min(base, byHeight));
   return { w, h: Math.round(2 + M.barHeight + ((w - 2) * 9) / 16) };
 }
 
@@ -106,8 +114,8 @@ export default function PlayerDock({ onMiniRect }) {
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
-  const size = miniSize(viewport.w);
-  const phone = viewport.w < M.phoneBreakpoint;
+  const size = miniSize(viewport.w, viewport.h);
+  const phone = viewport.w < M.phoneBreakpoint || shortTouch(viewport.w, viewport.h);
   const [savedPos, setSavedPos] = useState(readSavedPos);
   const [dragPos, setDragPos] = useState(null);
   // Re-clamped on every render, so a resize (or a smaller phone) can never push it off screen.

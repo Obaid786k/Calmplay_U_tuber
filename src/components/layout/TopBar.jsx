@@ -37,6 +37,12 @@ const THEME_LABEL = {
 // Light-coloured themes show the sun icon, the rest the moon.
 const LIGHT_THEMES = new Set(["light", "aurora", "paper"]);
 
+// Phones: a tap anywhere on a field (its icon too, or the narrow field next to the one you're
+// typing in) puts the cursor in it.
+const focusField = (e) => {
+  if (e.target.tagName !== "INPUT") e.currentTarget.querySelector("input")?.focus();
+};
+
 /** Header row: brand · one box with Search | Paste link · actions. */
 export default function TopBar() {
   const { runSearch, focusMode, toggleFocus, rightOpen, toggleRight, closePage } =
@@ -112,10 +118,11 @@ export default function TopBar() {
       </a>
 
       {/* In cinema mode (T) this bar is replaced by the cinema bar (features/player/Cinema.jsx). */}
-      <div className="chrome-fade relative mx-auto flex h-11 min-w-0 max-w-220 flex-1 items-stretch rounded-xl border border-line bg-surface">
+      <div className="topbar-box chrome-fade relative mx-auto flex h-11 min-w-0 max-w-220 flex-1 items-stretch rounded-xl border border-line bg-surface">
         <form
           role="search"
           onSubmit={submitSearch}
+          onClick={focusField}
           className="field flex min-w-0 flex-1 items-center gap-2.5 rounded-l-xl px-3.5 text-ink-muted"
         >
           <SearchIcon size={17} />
@@ -137,6 +144,7 @@ export default function TopBar() {
             e.preventDefault();
             submitLink(link, e.nativeEvent.submitter?.dataset.mode || "auto");
           }}
+          onClick={focusField}
           className="field flex min-w-0 flex-1 items-center gap-2.5 rounded-r-xl px-3.5 text-ink-muted"
         >
           <LinkIcon size={17} />

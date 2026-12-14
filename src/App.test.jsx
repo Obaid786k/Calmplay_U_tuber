@@ -1555,13 +1555,15 @@ describe('notes, stats and the phone gestures', () => {
     await until(() => sheet.hasAttribute('data-open'), 'the sheet open for the finger');
     const tabs = sheet.querySelector('[role="tablist"]');
     await finger(tabs, 'touchstart', 300);
+    expect(document.documentElement.style.overflow).toBe('hidden'); // the page behind stays put
     await finger(tabs, 'touchmove', 320);
-    const pulled = await finger(tabs, 'touchmove', 380);
-    expect(pulled.defaultPrevented).toBe(true); // no page scroll / pull-to-refresh meanwhile
-    expect(sheet.style.transform).toBe('translateY(60px)');
+    expect(sheet.style.transform).toBe('translateY(20px)'); // under the finger from the first move
+    await finger(tabs, 'touchmove', 380);
+    expect(sheet.style.transform).toBe('translateY(80px)');
     await finger(tabs, 'touchend', 470);
     await until(() => !sheet.hasAttribute('data-open'), 'the sheet closed by the finger');
     expect(sheet.style.transform).toBe('');
+    expect(document.documentElement.style.overflow).toBe(''); // the page scrolls again
     // a finger that moved is never a tap: the click the browser may still send is dropped
     // (on a queue row it started another video mid-way); a clean tap still works
     await click(host.querySelector('nav[data-bottom-nav] button[aria-label^="Queue"]'));
@@ -1632,6 +1634,36 @@ describe('notes, stats and the phone gestures', () => {
     await pointer(grip(), 'pointerup', 200, 180);
     expect(stage.requestFullscreen).toHaveBeenCalledTimes(1);
     expect(ctx.ui.mainView).toBe('player');
+
+    // ---- touch screens: on the video itself, once YouTube's controls have hidden — swipe up = full screen
+    const { MINI_PLAYER } = await import('@/config/app');
+    const idleMs = MINI_PLAYER.videoSwipeIdleMs;
+    const realMatch = window.matchMedia;
+    MINI_PLAYER.videoSwipeIdleMs = 40;
+    window.matchMedia = (q) => ({ ...realMatch(q), matches: /coarse/.test(q) });
+    try {
+      await resizeTo(390, 845); // a re-render: the layer is for touch screens only
+      const swipe = () => slot.querySelector('[data-video-swipe]');
+      await until(() => swipe(), 'the swipe layer, a moment after the last touch while it plays');
+      // a tap is YouTube's: the layer steps aside at once (the next tap reaches the video)
+      await pointer(swipe(), 'pointerdown', 200, 150);
+      await pointer(swipe(), 'pointerup', 200, 150);
+      expect(swipe()).toBe(null);
+      expect(stage.requestFullscreen).toHaveBeenCalledTimes(1);
+      await until(() => swipe(), 'back after a while');
+      await act(async () => { window.dispatchEvent(new Event('blur')); }); // a touch on YouTube's frame
+      expect(swipe()).toBe(null);
+      await until(() => swipe(), 'back again');
+      await pointer(swipe(), 'pointerdown', 200, 200);
+      await pointer(swipe(), 'pointermove', 200, 170);
+      expect(stage.firstElementChild.style.transform).toMatch(/^translateY\(-/); // the picture lifts with the finger
+      await pointer(swipe(), 'pointermove', 200, 120);
+      await pointer(swipe(), 'pointerup', 200, 120);
+      expect(stage.requestFullscreen).toHaveBeenCalledTimes(2);
+    } finally {
+      window.matchMedia = realMatch;
+      MINI_PLAYER.videoSwipeIdleMs = idleMs;
+    }
 
     await resizeTo(1280, 800);
     await act(async () => { root.unmount(); });
