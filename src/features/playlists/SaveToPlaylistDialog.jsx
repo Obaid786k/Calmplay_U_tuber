@@ -16,12 +16,15 @@ import { formatTotal } from '@/lib/format';
 export default function SaveToPlaylistDialog() {
   const { saveVideos, closeSave } = useUi();
   const open = !!saveVideos;
-  const videos = saveVideos ?? [];
+  // While it slides away (phones), it still shows what it was showing.
+  const last = useRef([]);
+  if (saveVideos) last.current = saveVideos;
+  const videos = saveVideos ?? last.current;
   const many = videos.length > 1;
   const title = many ? `Save ${videos.length} videos to…` : 'Save to…';
   return (
     <Dialog open={open} onClose={closeSave} title={title} labelledBy="save-dialog-title" footer={<button type="button" className="btn btn-ghost" onClick={closeSave}>Done</button>}>
-      {open ? <SaveBody videos={videos} /> : null}
+      {videos.length ? <SaveBody videos={videos} /> : null}
     </Dialog>
   );
 }

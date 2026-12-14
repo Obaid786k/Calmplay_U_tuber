@@ -35,8 +35,8 @@ export default function BrowsePage() {
 
   return (
     <section aria-labelledby="browse-title" className="page-in mx-auto flex w-full max-w-350 flex-col gap-7">
-      <header className="flex items-center gap-3">
-        <button type="button" className="ib ib-ghost" onClick={closePage} aria-label="Back to player" title="Back to player  I">
+      <header className="page-head flex items-center gap-3">
+        <button type="button" className="page-back ib ib-ghost" onClick={closePage} aria-label="Back to player" title="Back to player  I">
           <BackIcon size={18} />
         </button>
         <div className="min-w-0 flex-1">

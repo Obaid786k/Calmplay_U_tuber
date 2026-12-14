@@ -14,6 +14,8 @@ import { useOsd } from '@/features/player/osd';
 const BIG = 'player-fit relative aspect-video overflow-hidden rounded-[14px] border border-[var(--player-line)] bg-[var(--player-bg)] shadow-player';
 // Mini: the dock around it draws the frame (border, radius, shadow), so the stage is just the video.
 const MINI = 'relative aspect-video w-full shrink-0 overflow-hidden bg-[var(--player-bg)]';
+// Docked (phones): the video at the left of the bar, as tall as the bar.
+const DOCK = 'relative aspect-video h-full w-auto shrink-0 overflow-hidden bg-[var(--player-bg)]';
 
 /**
  * The video frame. The YouTube iframe replaces the inner host node. Normally nothing of ours is
@@ -22,7 +24,7 @@ const MINI = 'relative aspect-video w-full shrink-0 overflow-hidden bg-[var(--pl
  * vignette / grain / letterbox layers over it that never catch the mouse.
  * `mini` only swaps classes: this element (and the iframe inside it) is never remounted or moved.
  */
-export default function PlayerStage({ mini = false, animateSize = false }) {
+export default function PlayerStage({ mini = false, dock = false, animateSize = false }) {
   const { hostRef, stageRef, current } = usePlayer();
   const { focusMode } = useUi();
   const [film] = useSetting('cinemaFilmLook');
@@ -36,7 +38,7 @@ export default function PlayerStage({ mini = false, animateSize = false }) {
       // Focus comes back here after a click inside the video, so the app's shortcuts keep working.
       tabIndex={-1}
       data-film={cinema && film ? '' : undefined}
-      className={mini ? MINI : `${BIG}${animateSize ? ' player-fit-anim' : ''}`}
+      className={mini ? (dock ? DOCK : MINI) : `${BIG}${animateSize ? ' player-fit-anim' : ''}`}
     >
       <div className={current ? 'absolute inset-0' : 'invisible absolute inset-0'}>
         <div ref={hostRef} className="h-full w-full [&>iframe]:block [&>iframe]:h-full [&>iframe]:w-full" />

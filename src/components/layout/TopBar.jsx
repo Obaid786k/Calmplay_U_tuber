@@ -6,6 +6,7 @@ import {
   PanelIcon,
   MoonIcon,
   SunIcon,
+  PasteIcon,
 } from "@/components/icons";
 import Logo from "@/components/layout/Logo";
 import { useUi } from "@/features/ui/UiProvider";
@@ -15,6 +16,7 @@ import { notify } from "@/lib/notify";
 import { useSetting } from "@/features/settings/settingsRepo";
 import { SEARCH_MIN_CHARS } from "@/config/app";
 import InstallButton from "@/features/pwa/InstallButton";
+import { useMedia } from "@/lib/useMedia";
 
 // The theme button cycles through every theme in Settings order (without System):
 // dark → light → dim → aurora → paper → dark. From System it starts again at Dark.
@@ -54,6 +56,10 @@ export default function TopBar() {
   const [link, setLink] = useState("");
   const [linkError, setLinkError] = useState("");
   const [busy, setBusy] = useState(false);
+  // Phones: one field — "Search or paste a link" (a link there plays / queues, as it always did),
+  // with a Paste button that takes a copied YouTube link in one tap. Like an app's search bar.
+  const narrow = useMedia("(max-width: 639.98px)");
+  const canReadClipboard = typeof navigator !== "undefined" && !!navigator.clipboard?.readText;
 
   // After a search / link goes through, leave the box: keys are shortcuts again (Space, F, ←…),
   // instead of being typed into the box until you click somewhere else.
@@ -84,7 +90,8 @@ export default function TopBar() {
       setQ("");
       const r = await submitLink(text);
       // When it was queued, useAddLinks already shows "Added to queue".
-      if (r?.ok && r.played) {
+      // (Phones: the one field is meant for links too — no need to say so.)
+      if (r?.ok && r.played && !narrow) {
         notify.info("That looks like a link, so we played it", {
           id: "link-in-search",
         });
@@ -96,6 +103,32 @@ export default function TopBar() {
     leaveBox();
   }
 
+  // Phones: a link pasted into the one field goes straight in (when "submit on paste" is on).
+  function onSearchPaste(e) {
+    if (!narrow) return;
+    const pasted = e.clipboardData.getData("text");
+    if (!autoSubmit || q.trim() || !looksLikeLink(pasted)) return;
+    e.preventDefault();
+    submitLink(pasted);
+  }
+
+  async function pasteFromClipboard() {
+    let text = "";
+    try {
+      text = (await navigator.clipboard.readText()).trim();
+    } catch {
+      notify.info("Couldn't read what you copied", { id: "clipboard", detail: "Long-press the box and choose Paste." });
+      return;
+    }
+    if (!text) {
+      notify.info("Nothing copied yet", { id: "clipboard", detail: "Copy a YouTube link (Share → Copy link), then tap Paste." });
+      return;
+    }
+    if (looksLikeLink(text)) { await submitLink(text); return; }
+    setQ(text);
+    document.getElementById("search-input")?.focus();
+  }
+
   function onPaste(e) {
     const pasted = e.clipboardData.getData("text");
     if (!autoSubmit || link.trim() || !looksLikeLink(pasted)) return;
@@ -104,7 +137,7 @@ export default function TopBar() {
   }
 
   return (
-    <header className="flex h-17 shrink-0 items-center gap-3 border-b border-line bg-panel px-3 sm:gap-4 sm:pl-4 sm:pr-5">
+    <header className="flex h-16 shrink-0 sm:h-17 items-center gap-3 border-b border-line bg-panel px-3 sm:gap-4 sm:pl-4 sm:pr-5">
       <a
         href="/"
         onClick={(e) => {
@@ -130,16 +163,25 @@ export default function TopBar() {
             id="search-input"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            aria-label="Search videos"
-            placeholder="Search videos"
+            aria-label={narrow ? "Search or paste a link" : "Search videos"}
+            placeholder={narrow ? "Search or paste" : "Search videos"}
+            onPaste={onSearchPaste}
             className="min-w-0 flex-1 border-0 bg-transparent text-sm text-ink outline-none"
             autoComplete="off"
             enterKeyHint="search"
           />
           <kbd className="hidden md:inline">/</kbd>
+          {narrow && busy ? (
+            <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-line-strong border-t-primary" aria-label="Adding" />
+          ) : narrow && canReadClipboard && !q ? (
+            <button type="button" className="ib ib-ghost field-paste" onClick={pasteFromClipboard} aria-label="Paste a copied link" title="Paste a copied link">
+              <PasteIcon size={18} />
+            </button>
+          ) : null}
         </form>
-        <div className="my-2.5 w-px bg-line-strong" />
+        <div className={narrow ? "hidden" : "my-2.5 w-px bg-line-strong"} />
         <form
+          hidden={narrow}
           onSubmit={(e) => {
             e.preventDefault();
             submitLink(link, e.nativeEvent.submitter?.dataset.mode || "auto");

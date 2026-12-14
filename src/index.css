@@ -57,7 +57,7 @@ input { font: inherit; color: inherit; }
 input::placeholder { color: var(--ink-muted); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 a { color: var(--primary-soft-ink); text-decoration: none; }
-a:hover { text-decoration: underline; }
+@media (hover: hover) { a:hover { text-decoration: underline; } }
 
 /* Paper only: a soft dot grid in the main (middle) area around the player. */
 [data-theme="paper"] main {
@@ -76,7 +76,9 @@ a:hover { text-decoration: underline; }
 /* Thin, quiet scrollbars for the panels */
 .scroll-y { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 
-/* Component classes live in a layer so Tailwind utilities (hidden, lg:flex …) can override them. */
+/* Component classes live in a layer so Tailwind utilities (hidden, lg:flex …) can override them.
+   Hover looks sit in @media (hover: hover), like Tailwind's hover: — on touch screens a tapped
+   control never stays "hovered"; the pressed state layer (end of file) shows the touch instead. */
 @layer components {
 /* ---------- Icon buttons (design system: IconButton) ----------
    One colour language for every button:
@@ -93,28 +95,28 @@ a:hover { text-decoration: underline; }
   transition: background-color .18s var(--ease), color .18s var(--ease), border-color .18s var(--ease),
     box-shadow .2s var(--ease), transform .12s var(--ease);
 }
-.ib:hover { background: var(--surface-raised); color: var(--ink); --icon-tone: .24; }
+@media (hover: hover) { .ib:hover { background: var(--surface-raised); color: var(--ink); --icon-tone: .24; } }
 .ib:active:not(:disabled) { transform: scale(.93); }
 .ib:disabled { opacity: .4; cursor: not-allowed; }
 .ib-md { --size: 44px; border-radius: 12px; }
 .ib-sm { --size: 28px; border-radius: 8px; }
 .ib-ghost { background: transparent; border-color: transparent; }
 .ib-sec { color: var(--secondary-soft-ink); }
-.ib-sec:hover:not(:disabled) { background: var(--secondary-soft); color: var(--secondary-soft-ink); }
+@media (hover: hover) { .ib-sec:hover:not(:disabled) { background: var(--secondary-soft); color: var(--secondary-soft-ink); } }
 .ib[aria-pressed="false"] { color: var(--ink-muted); --icon-tone: .08; }
-.ib[aria-pressed="false"]:hover { color: var(--ink-2); --icon-tone: .16; }
+@media (hover: hover) { .ib[aria-pressed="false"]:hover { color: var(--ink-2); --icon-tone: .16; } }
 .ib[aria-pressed="true"], .ib-on {
   background: var(--secondary); border-color: var(--secondary); color: var(--on-secondary); --icon-tone: .38;
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--secondary) 24%, transparent);
 }
-.ib[aria-pressed="true"]:hover, .ib-on:hover {
+@media (hover: hover) { .ib[aria-pressed="true"]:hover, .ib-on:hover {
   background: var(--secondary); color: var(--on-secondary);
   box-shadow: 0 0 0 4px color-mix(in oklab, var(--secondary) 32%, transparent);
-}
+} }
 .ib-primary, .ib-primary:hover { background: var(--primary); border-color: var(--primary); color: var(--on-primary); --icon-tone: .28; }
-.ib-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); box-shadow: 0 4px 14px -4px color-mix(in oklab, var(--primary) 60%, transparent); }
+@media (hover: hover) { .ib-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); box-shadow: 0 4px 14px -4px color-mix(in oklab, var(--primary) 60%, transparent); } }
 .ib-danger { background: transparent; border-color: transparent; color: var(--danger); }
-.ib-danger:hover { background: var(--danger-soft); color: var(--danger); }
+@media (hover: hover) { .ib-danger:hover { background: var(--danger-soft); color: var(--danger); } }
 /* Small count on an icon button (e.g. the sleep timer's "23m"). */
 .ib-count {
   position: absolute; right: -5px; bottom: -5px; min-width: 18px; height: 16px; padding: 0 4px;
@@ -147,14 +149,14 @@ a:hover { text-decoration: underline; }
   transition: background-color .18s var(--ease), border-color .18s var(--ease), color .18s var(--ease),
     box-shadow .2s var(--ease), transform .12s var(--ease);
 }
-.btn:hover { background: var(--surface-raised); }
+@media (hover: hover) { .btn:hover { background: var(--surface-raised); } }
 .btn:active:not(:disabled) { transform: scale(.97); }
 .btn-primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); font-weight: 700; --icon-tone: .28; }
-.btn-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+@media (hover: hover) { .btn-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); } }
 .btn-ghost { background: transparent; border-color: transparent; color: var(--ink-2); }
-.btn-ghost:hover { background: var(--surface-raised); color: var(--ink); }
+@media (hover: hover) { .btn-ghost:hover { background: var(--surface-raised); color: var(--ink); } }
 .btn-danger { background: transparent; border-color: var(--danger); color: var(--danger); }
-.btn-danger:hover { background: var(--danger-soft); }
+@media (hover: hover) { .btn-danger:hover { background: var(--danger-soft); } }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 
 /* ---------- Rail items ---------- */
@@ -165,7 +167,8 @@ a:hover { text-decoration: underline; }
   transition: background-color .18s var(--ease), color .18s var(--ease), transform .12s var(--ease);
 }
 .rail-item:active { transform: scale(.95); }
-.rail-item:hover { background: var(--surface); color: var(--ink); --icon-tone: .24; }
+.nav-ind { position: relative; display: flex; align-items: center; justify-content: center; }
+@media (hover: hover) { .rail-item:hover { background: var(--surface); color: var(--ink); --icon-tone: .24; } }
 .rail-item[aria-current="true"] { background: var(--primary-2-soft); color: var(--primary-2-soft-ink); --icon-tone: .34; }
 
 /* ---------- Inputs inside the split box ---------- */
@@ -183,7 +186,7 @@ kbd {
 
 /* ---------- Video rows ---------- */
 .row { transition: background .15s; }
-.row:hover { background: var(--surface); }
+@media (hover: hover) { .row:hover { background: var(--surface); } }
 
 /* ---------- Multi-select (features/selection) ---------- */
 .sel-box {
@@ -191,7 +194,7 @@ kbd {
   border-radius: 6px; border: 1.5px solid var(--line-strong); background: var(--bg); color: var(--on-primary); cursor: pointer;
   transition: background .12s ease, border-color .12s ease, transform .12s ease;
 }
-.sel-box:hover { border-color: var(--primary); }
+@media (hover: hover) { .sel-box:hover { border-color: var(--primary); } }
 .sel-box[aria-checked="true"], .sel-box[aria-checked="mixed"], .sel-box[data-checked] { background: var(--primary); border-color: var(--primary); }
 .sel-box:active { transform: scale(.92); }
 .btn-saved { color: var(--primary-soft-ink); border-color: color-mix(in oklab, var(--primary) 40%, var(--line)); background: var(--primary-soft); }
@@ -206,7 +209,7 @@ kbd {
 
 /* ---------- Library ---------- */
 .pl-card { display: flex; flex-direction: column; gap: 10px; padding: 8px; border-radius: 16px; border: 0; background: transparent; text-align: left; cursor: pointer; color: inherit; transition: background .15s ease; }
-.pl-card:hover { background: var(--surface); }
+@media (hover: hover) { .pl-card:hover { background: var(--surface); } }
 .pl-cover { position: relative; width: 100%; aspect-ratio: 16 / 9; }
 .pl-cover-main { position: absolute; inset: 0; overflow: hidden; border-radius: 12px; background: var(--surface-raised); display: flex; align-items: center; justify-content: center; color: var(--ink-muted); z-index: 1; }
 .pl-cover-main img { width: 100%; height: 100%; object-fit: cover; }
@@ -236,13 +239,13 @@ kbd {
 [aria-checked="true"] > .switch-sm > span { transform: translateX(12px); }
 /* A small labelled switch in a panel header ("Sync"). */
 .chip-switch { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px 0 6px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); font-size: 12px; font-weight: 600; cursor: pointer; }
-.chip-switch:hover { border-color: var(--line-strong); }
+@media (hover: hover) { .chip-switch:hover { border-color: var(--line-strong); } }
 .chip-switch:disabled { opacity: .45; cursor: not-allowed; }
 .chip-switch[aria-checked="true"] > .switch { box-shadow: none; }
 
 /* ---------- Chapters panel ---------- */
 .chapter-row { position: relative; display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 9px 10px 10px 8px; border: 0; border-radius: 12px; background: transparent; text-align: left; color: inherit; cursor: pointer; transition: background .15s ease; }
-.chapter-row:hover { background: var(--surface); }
+@media (hover: hover) { .chapter-row:hover { background: var(--surface); } }
 .chapter-row[aria-current="true"] { background: var(--secondary-soft); }
 .chapter-row[aria-current="true"]::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 3px; background: var(--secondary); }
 .chapter-num { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 24px; height: 24px; margin-top: 1px; border-radius: 8px; font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink-muted); background: var(--surface-raised); }
@@ -255,7 +258,7 @@ kbd {
 .panel-dock { display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); padding-top: 10px; }
 .panel-dock[data-layout="split"] { flex: 1 1 0; }
 .panel-dock-bar { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 52px; padding: 6px 8px 6px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); text-align: left; color: inherit; cursor: pointer; transition: border-color .15s ease, background .15s ease; }
-.panel-dock-bar:hover { border-color: var(--line-strong); background: var(--surface-raised); }
+@media (hover: hover) { .panel-dock-bar:hover { border-color: var(--line-strong); background: var(--surface-raised); } }
 
 /* ---------- Segmented control (selected = secondary, like toggles) ---------- */
 .seg { display: grid; gap: 4px; padding: 3px; border-radius: 11px; background: var(--surface); border: 1px solid var(--line); }
@@ -264,7 +267,7 @@ kbd {
   display: flex; align-items: center; justify-content: center; gap: 6px;
   transition: background-color .18s var(--ease), color .18s var(--ease), box-shadow .18s var(--ease);
 }
-.seg > button:hover { color: var(--ink); background: color-mix(in oklab, var(--surface-raised) 60%, transparent); }
+@media (hover: hover) { .seg > button:hover { color: var(--ink); background: color-mix(in oklab, var(--surface-raised) 60%, transparent); } }
 .seg > button[aria-selected="true"], .seg > button[aria-pressed="true"] {
   background: var(--secondary-soft); color: var(--secondary-soft-ink); font-weight: 700;
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--secondary) 45%, transparent);
@@ -276,7 +279,7 @@ kbd {
   border-radius: 10px; color: var(--ink-muted); font-size: 13px; font-weight: 600; white-space: nowrap;
   transition: background-color .18s var(--ease), color .18s var(--ease), box-shadow .18s var(--ease);
 }
-.nav-item:hover { background: var(--surface); color: var(--ink); text-decoration: none; --icon-tone: .24; }
+@media (hover: hover) { .nav-item:hover { background: var(--surface); color: var(--ink); text-decoration: none; --icon-tone: .24; } }
 .nav-item[aria-current="true"] {
   background: var(--secondary-soft); color: var(--secondary-soft-ink); --icon-tone: .38;
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--secondary) 40%, transparent);
@@ -288,7 +291,7 @@ kbd {
   border-radius: 14px; border: 1px solid var(--line); background: var(--surface);
   transition: border-color .18s var(--ease), box-shadow .22s var(--ease), transform .18s var(--ease);
 }
-.theme-card:hover { border-color: var(--line-strong); transform: translateY(-2px); box-shadow: 0 10px 24px -14px rgba(0, 0, 0, .45); }
+@media (hover: hover) { .theme-card:hover { border-color: var(--line-strong); transform: translateY(-2px); box-shadow: 0 10px 24px -14px rgba(0, 0, 0, .45); } }
 .theme-card:active { transform: translateY(0) scale(.99); }
 .theme-card[aria-checked="true"] {
   border-color: var(--secondary);
@@ -322,7 +325,7 @@ kbd {
 .cp-toast-title { font-size: 12.5px; line-height: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cp-toast-detail { font-size: 11.5px; line-height: 15px; color: var(--ink-muted); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-toast-action { flex: 0 0 auto; border: 0; background: transparent; color: var(--primary-soft-ink); font-size: 12px; font-weight: 700; padding: 4px 8px; border-radius: 7px; transition: background-color .15s var(--ease); }
-.cp-toast-action:hover { background: var(--primary-soft); }
+@media (hover: hover) { .cp-toast-action:hover { background: var(--primary-soft); } }
 .cp-toast .ib-sm { --size: 24px; border-radius: 7px; }
 
 /* ---------- Tooltips (TooltipLayer.jsx) ----------
@@ -367,13 +370,13 @@ kbd {
   border: 1px solid color-mix(in oklab, var(--secondary) 30%, var(--line)); background: var(--secondary-soft); color: var(--secondary-soft-ink);
   font-size: 12px; font-weight: 600; cursor: pointer; transition: border-color .15s ease, filter .15s ease;
 }
-.chapter-chip:hover { border-color: var(--secondary); }
+@media (hover: hover) { .chapter-chip:hover { border-color: var(--secondary); } }
 .mix-bar {
   display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 36px; padding: 0 14px;
   border: 1px dashed var(--line-strong); border-radius: 12px; background: transparent; color: var(--primary-soft-ink); font-size: 13px; cursor: pointer;
   transition: background .15s ease, border-color .15s ease;
 }
-.mix-bar:hover { background: var(--surface); border-style: solid; }
+@media (hover: hover) { .mix-bar:hover { background: var(--surface); border-style: solid; } }
 .chapter-chip-dot { width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: var(--secondary); }
 
 /* ---------- Full-screen progress hairline (bottom edge of the video) ---------- */
@@ -673,24 +676,24 @@ main:has([data-suggestions="open"]) { --np-sugg: 140px; }
 .note-composer { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); transition: border-color .15s ease; }
 .note-composer:focus-within { border-color: var(--primary-2); }
 .note-stamp { display: inline-flex; flex-shrink: 0; align-items: center; gap: 5px; height: 28px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink-2); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; }
-.note-stamp:hover { border-color: var(--line-strong); }
+@media (hover: hover) { .note-stamp:hover { border-color: var(--line-strong); } }
 .note-stamp[data-pinned] { border-color: transparent; background: var(--primary-soft); color: var(--primary-soft-ink); }
 .note-topic-input { flex: 1; min-width: 0; height: 28px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 12.5px; outline: none; }
 .note-textarea { width: 100%; box-sizing: border-box; min-height: 64px; max-height: 240px; resize: vertical; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-size: 13px; line-height: 1.45; outline: none; }
 .note-topic-input:focus, .note-textarea:focus { border-color: var(--primary-2); }
 .note-item { position: relative; padding: 9px 10px; border-radius: 12px; transition: background .15s ease; }
-.note-item:hover { background: var(--surface); }
+@media (hover: hover) { .note-item:hover { background: var(--surface); } }
 .note-item[aria-current="true"] { background: color-mix(in oklab, var(--primary-2-soft) 75%, transparent); }
 .note-item[aria-current="true"]::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 3px; background: var(--primary-2); }
 .note-time { border: 0; font-size: 11.5px; font-variant-numeric: tabular-nums; cursor: pointer; }
-.note-time:hover { text-decoration: underline; }
+@media (hover: hover) { .note-time:hover { text-decoration: underline; } }
 .note-topic { max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 8px; border-radius: 999px; background: var(--secondary-soft); color: var(--secondary-soft-ink); font-size: 11px; font-weight: 700; }
 .note-text { margin: 6px 0 0; color: var(--ink-2); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .note-tools { display: inline-flex; gap: 2px; opacity: 0; transition: opacity .15s ease; }
 .note-item:hover .note-tools, .note-item:focus-within .note-tools { opacity: 1; }
 @media (hover: none) { .note-tools { opacity: 1; } }
 .note-group { padding: 14px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); }
-.note-group .note-item:hover { background: var(--bg); }
+@media (hover: hover) { .note-group .note-item:hover { background: var(--bg); } }
 .note-dot { position: absolute; top: 7px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--primary-2); box-shadow: 0 0 0 2px var(--surface); }
 
 /* ---------- Stats (G): stat tiles and charts ----------
@@ -723,25 +726,29 @@ main:has([data-suggestions="open"]) { --np-sugg: 140px; }
 .viz-table th:last-child, .viz-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ---------- Phones: the side panel as a bottom sheet; Queue in the bottom bar ---------- */
-.nav-count { position: absolute; top: 3px; left: calc(50% + 5px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--primary); color: var(--on-primary); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
+.nav-count { position: absolute; top: -3px; left: calc(50% + 4px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--primary); color: var(--on-primary); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
 .sheet-scrim, .sheet-grab { display: none; }
 @media (max-width: 767.98px) {
-  .sheet-scrim { display: block; position: fixed; inset: 0; z-index: 44; background: rgb(0 0 0 / .45); opacity: 0; pointer-events: none; touch-action: none; transition: opacity .25s var(--ease); }
+  .sheet-scrim { display: block; position: fixed; inset: 0; z-index: 44; background: rgb(0 0 0 / .32); opacity: 0; pointer-events: none; touch-action: none; transition: opacity 250ms var(--ease-exit); }
   .sheet-scrim[data-open] { opacity: 1; pointer-events: auto; }
   .side-sheet {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; flex-direction: column;
     height: min(86dvh, 760px); padding-bottom: env(safe-area-inset-bottom); overflow: hidden;
-    border-radius: 20px 20px 0 0; border-top: 1px solid var(--line-strong); background: var(--panel); box-shadow: 0 -12px 40px rgb(0 0 0 / .28);
-    transform: translateY(calc(100% + 24px)); visibility: hidden; transition: transform .32s var(--ease), visibility 0s linear .32s;
+    border-radius: 28px 28px 0 0; border-top: 1px solid var(--line-strong); background: var(--panel); box-shadow: 0 -12px 40px rgb(0 0 0 / .28);
+    transform: translateY(calc(100% + 24px)); visibility: hidden; transition: transform 250ms var(--ease-exit), visibility 0s linear 250ms;
   }
-  .side-sheet[data-open] { transform: none; visibility: visible; transition: transform .32s var(--ease); }
+  .side-sheet[data-open] { transform: none; visibility: visible; transition: transform var(--dur-long) var(--ease-enter); }
+  .sheet-scrim[data-open] { transition: opacity var(--dur-long) var(--ease-standard); }
   .side-sheet[data-dragging] { transition: none; }
   /* Lists in the sheet don't hand their scroll on to the page, and pulling at the top scrolls nothing
      (no glow / stretch): the sheet follows the finger instead (SideSheet). */
   .side-sheet, .side-sheet * { overscroll-behavior-y: none; }
   .side-sheet > aside { flex: 1 1 auto; min-height: 0; border-top: 0; padding-top: 2px; }
-  .sheet-grab { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 100%; height: 26px; padding: 0; border: 0; background: var(--panel); cursor: grab; touch-action: none; }
-  .sheet-grab > span { width: 40px; height: 4px; border-radius: 4px; background: var(--line-strong); }
+  .sheet-grab { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 100%; height: 32px; padding: 0; border: 0; background: var(--panel); cursor: grab; touch-action: none; }
+  .sheet-grab > span { width: 32px; height: 4px; border-radius: 2px; background: color-mix(in oklab, var(--ink-muted) 45%, transparent); transition: width var(--dur-short) var(--ease-standard); }
+  .sheet-grab:active > span, .side-sheet[data-dragging] .sheet-grab > span { width: 48px; background: var(--ink-muted); }
+  /* Wider phones / small tablets: Material's 640px-wide sheet, centred. */
+  @media (min-width: 600px) { .side-sheet { width: min(640px, 100%); margin-inline: auto; } }
 }
 
 /* ---------- Phones: the top bar's two fields ---------- */
@@ -749,6 +756,7 @@ main:has([data-suggestions="open"]) { --np-sugg: 140px; }
    buttons step aside until you leave it); the other shrinks to its icon — a tap there switches. */
 @media (max-width: 639.98px) {
   .topbar-box .field { padding-inline: 10px; gap: 6px; }
+  .topbar-box .field-paste { --size: 36px; margin-right: -6px; flex: 0 0 auto; }
   header:has(.topbar-box input:focus) > :not(.topbar-box) { display: none; }
   .topbar-box:has(input:focus) .field:not(:focus-within) { flex: 0 0 40px; justify-content: center; padding-inline: 0; }
   .topbar-box:has(input:focus) .field:not(:focus-within) input { position: absolute; width: 1px; opacity: 0; pointer-events: none; }
@@ -756,7 +764,170 @@ main:has([data-suggestions="open"]) { --np-sugg: 140px; }
 
 /* ---------- Touch screens: small controls get a finger-sized hit area (same look) ---------- */
 @media (pointer: coarse) {
-  [data-mini-bar] .ib-sm, .reorder-handle { position: relative; }
-  [data-mini-bar] .ib-sm::after { content: ''; position: absolute; inset: -5px -3px; } /* from inside its 1px border: 36 × 34 */
+  .reorder-handle { position: relative; }
   .reorder-handle::after { content: ''; position: absolute; inset: -6px -8px; }
+}
+
+/* =====================================================================================
+   App feel on touch screens (phones, tablets). Material 3 tokens; desktop with a mouse is
+   untouched. Spec: motion — standard / enter (emphasized decelerate) / exit (emphasized
+   accelerate); state layers — hover 8 %, focus / pressed 10 %, dragged 16 %; targets ≥ 48px.
+   ===================================================================================== */
+:root {
+  --ease-standard: cubic-bezier(.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(.05, .7, .1, 1);
+  --ease-exit: cubic-bezier(.3, 0, .8, .15);
+  --dur-short: 150ms;
+  --dur-med: 300ms;
+  --dur-long: 400ms;
+  --state-press: 10%;
+  /* A state layer: the control's own content colour, thin, over its background. */
+  --state-layer: linear-gradient(color-mix(in oklab, currentColor var(--state-press), transparent), color-mix(in oklab, currentColor var(--state-press), transparent));
+}
+@media (pointer: coarse) {
+  html { -webkit-tap-highlight-color: transparent; }
+  button, [role="tab"], [role="switch"], .rail-item, .nav-item, .seg, .cp-toast, [data-mini-bar], [data-mini-dock] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  button, a, [role="tab"], [role="switch"], label, summary { touch-action: manipulation; }
+  /* Pressed: a state layer while the finger is down (the grey tap flash is off). */
+  .ib:active:not(:disabled), .btn:active:not(:disabled), .seg > button:active, .nav-item:active,
+  .cp-toast-action:active, .cp-menu-item:active, .chapter-row:active, .row:active, .note-item:active,
+  .pl-card:active, .mix-bar:active, .panel-dock-bar:active, .chip-switch:active { background-image: var(--state-layer); }
+}
+/* In the components layer, so a utility (absolute, h-8 …) on one button still wins. */
+@layer components {
+  @media (pointer: coarse) {
+    /* Icon buttons: a 44px finger target around any visible size (same look). */
+    .ib { position: relative; }
+    .ib::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
+    .seg > button { height: 40px; }
+  }
+}
+
+/* ---------- Notifications on phones: a Material snackbar ----------
+   One at a time, full width above the bottom bar (and the docked mini player), ≥ 48px tall,
+   a text action with a 48px target; arrives from below (enter easing), leaves quicker (exit). */
+@media (max-width: 767.98px) {
+  .cp-toast, .cp-toast[data-card] {
+    width: 100%; max-width: none; min-height: 48px; margin-left: 0;
+    gap: 12px; padding: 8px 6px 8px 12px; border-radius: 14px;
+    box-shadow: 0 6px 20px -6px rgb(0 0 0 / .38), 0 2px 6px rgb(0 0 0 / .18);
+  }
+  .cp-toast-icon { flex-basis: 24px; height: 24px; }
+  .cp-toast-title { font-size: 13.5px; line-height: 20px; }
+  .cp-toast-detail { font-size: 12px; line-height: 16px; }
+  .cp-toast-action { min-height: 40px; padding: 0 12px; font-size: 13px; border-radius: 10px; }
+  .cp-toast .ib-sm { --size: 36px; border-radius: 10px; }
+  html [data-sonner-toast] { transition: transform var(--dur-med) var(--ease-enter), opacity var(--dur-med) var(--ease-standard), height var(--dur-med) var(--ease-standard); }
+  html [data-sonner-toast][data-removed='true'] { transition: transform var(--dur-short) var(--ease-exit), opacity var(--dur-short) var(--ease-exit); }
+}
+
+/* ---------- Navigation on touch screens: Material 3 navigation bar (phones) and rail (tablets) ----------
+   The selected destination gets a 56 × 32 pill behind its icon (it opens sideways from the centre);
+   a finger on any destination draws the state layer in that pill's place. Bar: 64px + safe area. */
+@media (max-width: 767.98px) {
+  nav[data-bottom-nav] { height: calc(64px + env(safe-area-inset-bottom)); gap: 0; padding: 0 4px env(safe-area-inset-bottom); align-items: stretch; }
+}
+@media (max-width: 767.98px), (pointer: coarse) {
+  nav[data-bottom-nav] .rail-item, nav[data-rail] .rail-item {
+    padding: 6px 0 0; gap: 4px; border-radius: 0; background: none; justify-content: flex-start;
+    font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-muted); transform: none;
+  }
+  nav[data-bottom-nav] .rail-item[aria-current="true"], nav[data-rail] .rail-item[aria-current="true"] { background: none; color: var(--primary-2-soft-ink); font-weight: 700; }
+  nav[data-bottom-nav] .nav-ind, nav[data-rail] .nav-ind { width: 56px; height: 32px; border-radius: 16px; transition: transform var(--dur-short) var(--ease-standard); }
+  nav[data-bottom-nav] .nav-ind::before, nav[data-rail] .nav-ind::before {
+    content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--primary-2-soft);
+    opacity: 0; transform: scaleX(.4);
+    transition: transform var(--dur-med) var(--ease-enter), opacity var(--dur-short) var(--ease-standard);
+  }
+  nav[data-bottom-nav] .nav-ind > svg, nav[data-rail] .nav-ind > svg { position: relative; }
+  nav[data-bottom-nav] [aria-current="true"] > .nav-ind::before, nav[data-rail] [aria-current="true"] > .nav-ind::before { opacity: 1; transform: none; }
+  nav[data-bottom-nav] .rail-item:active > .nav-ind, nav[data-rail] .rail-item:active > .nav-ind { background-image: var(--state-layer); transform: scale(.96); }
+  nav[data-bottom-nav] .rail-item:focus-visible, nav[data-rail] .rail-item:focus-visible { outline: none; }
+  nav[data-bottom-nav] .rail-item:focus-visible > .nav-ind, nav[data-rail] .rail-item:focus-visible > .nav-ind { outline: 2px solid var(--focus); outline-offset: 2px; }
+}
+/* Touch tablets: the rail is 80px wide (Material 3), destinations 12px apart. */
+@media (pointer: coarse) and (min-width: 768px) {
+  nav[data-rail] { width: 80px; gap: 12px; padding-top: 12px; }
+  nav[data-rail] .rail-item { width: 100%; padding: 0; }
+}
+
+/* ---------- Phones: the docked mini player (PlayerDock) ----------
+   A 64px bar above the bottom bar: video left, title + channel, play/pause, close; a 2px progress
+   line along the bottom. Pressed: the state layer. Pages keep room for it at their end. */
+.mini-dock { box-shadow: 0 8px 24px -8px rgb(0 0 0 / .45), 0 2px 6px rgb(0 0 0 / .2); }
+.mini-dock [data-mini-dock]:active { background-image: var(--state-layer); }
+.dock-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; pointer-events: none; background: color-mix(in oklab, var(--ink) 12%, transparent); }
+.dock-progress > div { height: 100%; transform-origin: left center; background: var(--primary); transition: transform 1s linear; }
+body:has([data-player-slot][data-dock][data-mode="mini"]) main { padding-bottom: 88px; }
+
+/* =====================================================================================
+   Phones, part 2: dialogs and menus as bottom sheets, Now Playing's tools as chips,
+   page headers like an app's, finger-sized cinema ✕.
+   ===================================================================================== */
+.np-label, .cp-menu-grab, .cp-dialog-grab { display: none; }
+@keyframes cp-sheet-in { from { transform: translateY(100%); } }
+@keyframes cp-fade-in { from { opacity: 0; } }
+@keyframes cp-fade-out { to { opacity: 0; } }
+
+@media (max-width: 639.98px) {
+  /* ---- Dialogs → modal bottom sheet (Material): rises from the bottom, 28px top corners, a
+     handle to pull it down, actions pinned at the bottom as full-width buttons. ---- */
+  dialog.cp-dialog {
+    margin: auto 0 0; width: 100%; max-width: 100%; max-height: 92dvh;
+    border-radius: 28px 28px 0 0; border-width: 1px 0 0;
+    padding-bottom: env(safe-area-inset-bottom); overflow-y: auto; overscroll-behavior: contain;
+  }
+  dialog.cp-dialog[open] { animation: cp-sheet-in var(--dur-long) var(--ease-enter); }
+  dialog.cp-dialog::backdrop { background: rgb(0 0 0 / .32); animation: cp-fade-in var(--dur-long) var(--ease-standard); }
+  dialog.cp-dialog.cp-dialog-leaving::backdrop { animation: cp-fade-out 200ms var(--ease-exit) forwards; }
+  .cp-dialog-body { padding: 0 20px 20px; gap: 16px; }
+  .cp-dialog-grab { display: flex; align-items: center; justify-content: center; height: 28px; margin: 0 -20px -10px; touch-action: none; cursor: grab; }
+  .cp-dialog-grab > span { width: 32px; height: 4px; border-radius: 2px; background: color-mix(in oklab, var(--ink-muted) 45%, transparent); }
+  .cp-dialog-title { font-size: 18px; line-height: 24px; touch-action: none; }
+  .cp-dialog-footer { position: sticky; bottom: 0; margin: 0 -20px -20px; padding: 12px 20px 16px; background: var(--surface-raised); border-top: 1px solid var(--line); }
+  .cp-dialog-footer > * { flex: 1 1 0; min-height: 44px; justify-content: center; }
+
+  /* ---- The sleep-timer menu → a small bottom sheet with 48px rows (Material: menus on phones). ---- */
+  .cp-menu {
+    position: fixed; left: 0; right: 0; top: auto; bottom: 0; z-index: 60; min-width: 0;
+    padding: 0 8px calc(12px + env(safe-area-inset-bottom)); border-radius: 28px 28px 0 0; border-width: 1px 0 0;
+    box-shadow: 0 0 0 100vmax rgb(0 0 0 / .32); animation: cp-sheet-in var(--dur-long) var(--ease-enter);
+  }
+  .cp-menu-grab { display: flex; align-items: center; justify-content: center; height: 28px; }
+  .cp-menu-grab > span { width: 32px; height: 4px; border-radius: 2px; background: color-mix(in oklab, var(--ink-muted) 45%, transparent); }
+  .cp-menu-title { padding: 2px 16px 8px; font-size: 14px; }
+  .cp-menu-item { min-height: 48px; padding: 0 16px; font-size: 15px; border-radius: 12px; }
+
+  /* ---- Now Playing: ⏮ ▶ ⏭ (44px) and Save on one row; the tools below as labelled chips
+     that scroll sideways, edge to edge (YouTube's action row). ---- */
+  .np-actions { width: 100%; gap: 8px; }
+  .np-playback { order: -1; }
+  .np-playback .ib { width: 44px; height: 44px; }
+  .np-save { margin-left: auto; }
+  .np-tools {
+    order: 2; flex: 1 0 100%; min-width: 0; gap: 8px; margin: 0 -12px; padding: 2px 12px;
+    border: 0; background: none; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+  }
+  .np-tools::-webkit-scrollbar { display: none; }
+  .np-tools > span[aria-hidden="true"] { display: none; }
+  .np-tools .ib {
+    width: auto; height: 36px; flex: 0 0 auto; gap: 6px; padding: 0 14px 0 11px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--surface); font-size: 13px; font-weight: 600; white-space: nowrap; text-decoration: none;
+  }
+  .np-tools .ib[aria-pressed="true"] { background: var(--secondary); border-color: var(--secondary); color: var(--on-secondary); box-shadow: none; }
+  .np-tools .np-label { display: inline; }
+  .np-tools .ib-count { display: none; }
+  .np-tools .note-dot { top: 5px; right: 6px; }
+}
+
+/* ---- Page headers on phones: the bottom bar is the way home, so no back arrow; a bigger title
+   like an app's (Material headline-small). ---- */
+@media (max-width: 767.98px) {
+  .page-head .page-back { display: none; }
+  .page-head h1 { font-size: 26px; line-height: 32px; letter-spacing: -.02em; }
+}
+
+/* ---- Cinema ✕ on touch screens: 26px to see, 44px to tap. ---- */
+@media (pointer: coarse) {
+  .cinema-top .cinema-exit::after { content: ''; position: absolute; inset: -9px; }
 }

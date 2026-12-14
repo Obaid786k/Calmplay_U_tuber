@@ -101,33 +101,35 @@ export default function NowPlaying() {
             tools    — Repeat · Captions · Sleep timer (toggles: grey off / solid on) · Copy link · Open on YouTube
           (Shuffle and Loop live with the queue they change, in the queue header.)
         */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Phones (index.css): playback + Save on one row, the tools below as a sideways-scrolling
+            row of labelled chips (no hover tooltips on touch, so each says what it does). */}
+        <div className="np-actions flex flex-wrap items-center gap-2">
           <button
             type="button"
-            className={`btn h-11 rounded-xl px-3.5 ${saved ? 'btn-saved' : ''}`}
+            className={`np-save btn h-11 rounded-xl px-3.5 ${saved ? 'btn-saved' : ''}`}
             onClick={() => openSave([current])}
             aria-label={saved ? 'Saved to a playlist. Save to playlist' : 'Save to playlist'}
             title="Save to playlist  Shift+S"
           >
             <BookmarkIcon size={17} />{saved ? 'Saved' : 'Save'}
           </button>
-          <div role="group" aria-label="Playback" className="flex items-center gap-0.5 rounded-xl border border-line bg-surface p-0.75">
+          <div role="group" aria-label="Playback" className="np-playback flex items-center gap-0.5 rounded-xl border border-line bg-surface p-0.75">
             <button type="button" className="ib ib-ghost ib-sec" style={{ '--size': '38px' }} onClick={playPrevious} aria-label="Previous" title="Previous  P"><PreviousIcon size={18} /></button>
             <button type="button" className="ib ib-primary" style={{ '--size': '38px' }} onClick={togglePlay} aria-label={isPlaying ? 'Pause' : 'Play'} title={`${isPlaying ? 'Pause' : 'Play'}  K`}>
               {isPlaying ? <PauseIcon size={18} /> : <PlayIcon size={18} />}
             </button>
             <button type="button" className="ib ib-ghost ib-sec" style={{ '--size': '38px' }} onClick={() => playNext()} aria-label="Next" title="Next  N"><NextIcon size={18} /></button>
           </div>
-          <div role="group" aria-label="Tools" className="flex items-center gap-0.5 rounded-xl border border-line bg-surface p-0.75">
-            <button type="button" className="ib ib-ghost" style={{ '--size': '38px' }} onClick={() => setRepeatOne(!repeatOne)} aria-pressed={!!repeatOne} aria-label="Repeat this video" title={`Repeat this video: ${repeatOne ? 'on' : 'off'}  R`}><RepeatOneIcon size={18} /></button>
-            <button type="button" className="ib ib-ghost" style={{ '--size': '38px' }} onClick={toggleCaptions} aria-pressed={!!captions} aria-label="Captions" title={`Captions: ${captions ? 'on' : 'off'}  C`}><CaptionsIcon size={18} /></button>
+          <div role="group" aria-label="Tools" className="np-tools flex items-center gap-0.5 rounded-xl border border-line bg-surface p-0.75">
+            <button type="button" className="ib ib-ghost" style={{ '--size': '38px' }} onClick={() => setRepeatOne(!repeatOne)} aria-pressed={!!repeatOne} aria-label="Repeat this video" title={`Repeat this video: ${repeatOne ? 'on' : 'off'}  R`}><RepeatOneIcon size={18} /><span aria-hidden="true" className="np-label">Repeat</span></button>
+            <button type="button" className="ib ib-ghost" style={{ '--size': '38px' }} onClick={toggleCaptions} aria-pressed={!!captions} aria-label="Captions" title={`Captions: ${captions ? 'on' : 'off'}  C`}><CaptionsIcon size={18} /><span aria-hidden="true" className="np-label">Captions</span></button>
             <SleepTimerButton />
             <ChaptersButton />
             <NotesButton />
             <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-line" />
-            <button type="button" className="ib ib-ghost ib-sec" style={{ '--size': '38px' }} onClick={toggleBrowse} aria-label="Mini player" title="Mini player — browse while it plays  I"><MiniPlayerIcon size={18} /></button>
-            <button type="button" className="ib ib-ghost ib-sec" style={{ '--size': '38px' }} onClick={copyLink} aria-label="Copy link" title="Copy link  Shift+C"><CopyIcon size={18} /></button>
-            <a className="ib ib-ghost ib-sec" style={{ '--size': '38px' }} href={ytUrl} target="_blank" rel="noopener noreferrer" aria-label="Open on YouTube" title="Open on YouTube"><ExternalIcon size={18} /></a>
+            <button type="button" className="ib ib-ghost ib-sec" style={{ '--size': '38px' }} onClick={toggleBrowse} aria-label="Mini player" title="Mini player — browse while it plays  I"><MiniPlayerIcon size={18} /><span aria-hidden="true" className="np-label">Mini player</span></button>
+            <button type="button" className="ib ib-ghost ib-sec" style={{ '--size': '38px' }} onClick={copyLink} aria-label="Copy link" title="Copy link  Shift+C"><CopyIcon size={18} /><span aria-hidden="true" className="np-label">Copy link</span></button>
+            <a className="ib ib-ghost ib-sec" style={{ '--size': '38px' }} href={ytUrl} target="_blank" rel="noopener noreferrer" aria-label="Open on YouTube" title="Open on YouTube"><ExternalIcon size={18} /><span aria-hidden="true" className="np-label">YouTube</span></a>
           </div>
         </div>
       </div>
@@ -185,6 +187,7 @@ function NotesButton() {
       title={`${count ? `Notes (${count})` : 'Take a note'}  Shift+N`}
     >
       <NoteIcon size={18} />
+      <span aria-hidden="true" className="np-label">Notes</span>
       {count ? <span aria-hidden="true" className="note-dot" /> : null}
     </button>
   );
@@ -198,6 +201,7 @@ function ChaptersButton() {
   return (
     <button type="button" className="ib ib-ghost" style={{ '--size': '38px' }} onClick={() => toggleChapters()} aria-pressed={chaptersOpen} aria-label="Chapters" title={`Chapters (${chapters.length})  O`}>
       <ChaptersIcon size={18} />
+      <span aria-hidden="true" className="np-label">Chapters</span>
     </button>
   );
 }

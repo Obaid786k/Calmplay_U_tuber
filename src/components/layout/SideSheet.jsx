@@ -52,13 +52,17 @@ export default function SideSheet({ hiddenOnDesktop, children }) {
   // Phones: while the sheet is open the page behind it stays put — no scroll, no pull-to-refresh.
   // That's what lets the touch listeners below be passive: the browser never waits for us before
   // it scrolls a list, so a finger on the sheet never "sticks" for a moment.
+  // (The page scrolls in an inner column, not <html>: every scrolling ancestor is held.)
   useEffect(() => {
     if (!sheetOpen || !isPhone()) return undefined;
-    const root = document.documentElement.style;
-    const before = [root.overflow, root.overscrollBehaviorY];
-    root.overflow = 'hidden';
-    root.overscrollBehaviorY = 'none';
-    return () => { [root.overflow, root.overscrollBehaviorY] = before; };
+    const held = [document.documentElement];
+    for (let n = sheetRef.current?.parentElement; n && n !== document.documentElement; n = n.parentElement) {
+      const oy = getComputedStyle(n).overflowY;
+      if (oy === 'auto' || oy === 'scroll') held.push(n);
+    }
+    const before = held.map((n) => [n.style.overflow, n.style.overscrollBehaviorY]);
+    held.forEach((n) => { n.style.overflow = 'hidden'; n.style.overscrollBehaviorY = 'none'; });
+    return () => held.forEach((n, i) => { [n.style.overflow, n.style.overscrollBehaviorY] = before[i]; });
   }, [sheetOpen]);
 
   // ---- following the finger / mouse ----

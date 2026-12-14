@@ -211,11 +211,17 @@ describe('pages, the floating mini player and the video', () => {
     untouched();
     expect(yt.calls).toEqual(before);
 
-    // ---- resize to a small phone: 60vw wide and re-clamped inside the window ----
+    // ---- resize to a phone: docked above the bottom bar, full width less the gaps (like YouTube's) ----
     await resizeTo(420, 300);
-    expect(dock.style.width).toBe(`${Math.round(420 * MINI_PLAYER.phoneWidthVw)}px`);
-    expect(dock.style.left).toBe(`${420 - Math.round(420 * MINI_PLAYER.phoneWidthVw) - MINI_PLAYER.edgeGap}px`);
+    expect(dock.hasAttribute('data-dock')).toBe(true);
+    expect(dock.style.width).toBe(`${420 - 2 * MINI_PLAYER.dockGap}px`);
+    expect(dock.style.height).toBe(`${MINI_PLAYER.dockHeight}px`);
+    expect(dock.style.left).toBe(`${MINI_PLAYER.dockGap}px`);
+    expect(dock.querySelector('[data-mini-dock]').textContent).toContain(VIDEO.title);
+    expect(dock.querySelector('[data-mini-bar]')).toBe(null);
+    expect(dock.querySelector('iframe')).toBe(iframe); // the same video, never reloaded
     await resizeTo(1024, 768);
+    expect(dock.hasAttribute('data-dock')).toBe(false);
     expect(dock.style.left).toBe(`${maxX}px`);
 
     // ---- 2. Library → Settings (,): mini player stays where it is, still playing ----

@@ -81,10 +81,12 @@ export default function SleepTimerButton({ size = 38 }) {
         title={title}
       >
         <SleepIcon size={18} />
+        <span aria-hidden="true" className="np-label">{sleep ? (sleep.atEnd ? 'After this' : left) : 'Sleep'}</span>
         {sleep ? <span aria-hidden="true" className="ib-count">{left}</span> : null}
       </button>
       {open ? (
         <div ref={menuRef} role="menu" aria-label="Sleep timer" className="cp-menu" onKeyDown={onMenuKey}>
+          <div className="cp-menu-grab" aria-hidden="true"><span /></div>
           <div className="cp-menu-title">Pause playback after…</div>
           {SLEEP_CHOICES.map((c) => (
             <button key={c.value} type="button" role="menuitemradio" aria-checked={current === c.value} className="cp-menu-item" onClick={() => choose(c.value)}>

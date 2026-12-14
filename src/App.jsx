@@ -20,6 +20,7 @@ import { useFocusChrome } from '@/features/ui/useFocusChrome';
 import { RowSkeletons } from '@/components/ui/EmptyState';
 import TooltipLayer from '@/components/ui/TooltipLayer';
 import { cn } from '@/lib/cn';
+import { usePhone } from '@/lib/useMedia';
 
 const LibraryPage = lazy(() => import('@/features/library/LibraryPage'));
 const BrowsePage = lazy(() => import('@/features/browse/BrowsePage'));
@@ -33,7 +34,9 @@ const TOAST_EDGE = 20; // always the bottom-right corner, small and quick (see n
 
 /** Lift the toasts above the mini player when it sits under them (bottom area, same column). */
 function toastOffsets(mini, rightOffset) {
-  let bottom = 24;
+  // Phones show the bottom bar (64px + safe area): toasts start above it at every phone width
+  // (the toaster's own phone layout only begins below 600px).
+  let bottom = window.innerWidth < 768 ? 80 : 24;
   let mobileBottom = 80;
   if (mini) {
     const vw = window.innerWidth;
@@ -58,6 +61,9 @@ export default function App() {
   // Only while it plays — never while paused / ended / waiting.
   useFocusChrome(focusMode, togglePlay, { hold: status !== 'playing' && status !== 'buffering', hideAfter });
   const [miniRect, setMiniRect] = useState(null);
+  const phone = usePhone(); // phones: one snackbar at a time
+  const [saveUsed, setSaveUsed] = useState(false);
+  if (saveVideos && !saveUsed) setSaveUsed(true);
   const panelHiddenOnDesktop = focusMode || !rightOpen;
   const pageOpen = mainView !== 'player';
   const toastRight = TOAST_EDGE;
@@ -110,14 +116,15 @@ export default function App() {
       <Toaster
         position="bottom-right"
         offset={{ right: toastRight, bottom: toastBottom }}
-        mobileOffset={{ bottom: mobileBottom, left: 16, right: 12 }}
-        visibleToasts={2}
+        mobileOffset={{ bottom: mobileBottom, left: 12, right: 12 }}
+        visibleToasts={phone ? 1 : 2}
         gap={8}
         toastOptions={{ unstyled: true }}
       />
       <TooltipLayer />
       <ShortcutsDialog />
-      {saveVideos ? <Suspense fallback={null}><SaveToPlaylistDialog /></Suspense> : null}
+      {/* Loaded on first use, then kept: closing can slide away (phones) instead of vanishing. */}
+      {saveUsed ? <Suspense fallback={null}><SaveToPlaylistDialog /></Suspense> : null}
       <UpdatePrompt />
       <ThemeSync />
       <DataUpkeep />

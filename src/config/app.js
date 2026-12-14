@@ -100,6 +100,10 @@ export const MINI_PLAYER = {
   edgeGap: 12,            // dragging keeps the whole player this far inside the window
   storageKey: 'calmplay-mini-pos',
   flipMs: 280,
+  // Phones (< phoneBreakpoint): the mini player is a bar docked above the bottom bar, like the
+  // YouTube / Spotify apps — the video on its left, title + channel, play/pause and close.
+  dockGap: 8,             // px from the screen's sides and above the bottom bar
+  dockHeight: 64,         // px (Material list-item height; the video is 16:9 inside it)
   swipePx: 56,            // phones: swipe the mini player this far up (big player) or down (close)
   swipeSpeed: 0.6,        // …or flick it faster than this (px per ms)
   // Touch screens, on the video itself: swipe up = full screen, swipe down = leave it. Taps there

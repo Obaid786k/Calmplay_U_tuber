@@ -41,10 +41,10 @@ export default function Rail() {
   const month = useMonthCount();
 
   return (
-    <nav aria-label="Main" className="hidden w-[72px] shrink-0 flex-col items-center gap-1.5 border-r border-line bg-panel px-2 pb-4 pt-3.5 md:flex">
+    <nav aria-label="Main" data-rail className="hidden w-[72px] shrink-0 flex-col items-center gap-1.5 border-r border-line bg-panel px-2 pb-4 pt-3.5 md:flex">
       {ITEMS.map(({ id, label, Icon, title }) => (
         <button key={id} type="button" className="rail-item" aria-current={isActive(id)} title={title} onClick={() => go(id)}>
-          <Icon size={20} />
+          <span className="nav-ind"><Icon size={20} /></span>
           {label}
         </button>
       ))}
@@ -78,7 +78,7 @@ export function BottomNav() {
   const [first, ...rest] = ITEMS;
   const item = ({ id, label, Icon }) => (
     <button key={id} type="button" className="rail-item min-w-0 flex-1" aria-current={isActive(id) && !sheetOpen} onClick={() => go(id)}>
-      <Icon size={20} />
+      <span className="nav-ind"><Icon size={22} /></span>
       {label}
     </button>
   );
@@ -86,9 +86,11 @@ export function BottomNav() {
     <nav aria-label="Main" data-bottom-nav className="flex shrink-0 justify-around gap-1 border-t border-line bg-panel px-2 pb-[max(env(safe-area-inset-bottom),6px)] pt-1.5 md:hidden">
       {item(first)}
       <button type="button" className="rail-item relative min-w-0 flex-1" aria-current={sheetOpen} aria-expanded={sheetOpen} onClick={openQueue} aria-label={`Queue${rows.length ? ` (${rows.length})` : ''}`}>
-        <QueueListIcon size={20} />
+        <span className="nav-ind">
+          <QueueListIcon size={22} />
+          {rows.length ? <span aria-hidden="true" className="nav-count">{rows.length > 99 ? '99+' : rows.length}</span> : null}
+        </span>
         Queue
-        {rows.length ? <span aria-hidden="true" className="nav-count">{rows.length}</span> : null}
       </button>
       {rest.map(item)}
     </nav>

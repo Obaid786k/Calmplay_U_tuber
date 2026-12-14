@@ -1,11 +1,16 @@
 import { toast } from 'sonner';
 import { CheckIcon, InfoIcon, AlertIcon, ErrorIcon, CloseIcon } from '@/components/icons';
+import { isPhoneNow } from '@/lib/useMedia';
 
 const ICONS = { success: CheckIcon, info: InfoIcon, warning: AlertIcon, error: ErrorIcon };
 // Quick, glanceable toasts. Hovering a toast pauses it (sonner), so it never vanishes mid-read.
 const DURATION = { success: 1600, info: 1600, warning: 2400, error: 3200 };
 // Toasts with a button (Undo, View, Open, Refresh) stay a little longer so the button can be pressed.
 const WITH_ACTION = 4000;
+// Phones: a snackbar, read at arm's length while doing something else — Material's 4–10 s range,
+// a little quicker for plain confirmations (one shows at a time, a new one replaces it).
+const PHONE_DURATION = { success: 3000, info: 3000, warning: 4000, error: 5000 };
+const PHONE_WITH_ACTION = 6000;
 
 function ToastCard({ id, type, title, detail, action }) {
   const Icon = ICONS[type];
@@ -40,7 +45,8 @@ function ToastCard({ id, type, title, detail, action }) {
  * @param {{ detail?: string, action?: {label:string,onClick:()=>void}, id?: string }} [opts]
  */
 function show(type, title, opts = {}) {
-  const duration = opts.action ? WITH_ACTION : DURATION[type];
+  const phone = isPhoneNow();
+  const duration = opts.action ? (phone ? PHONE_WITH_ACTION : WITH_ACTION) : (phone ? PHONE_DURATION : DURATION)[type];
   return toast.custom((id) => <ToastCard id={id} type={type} title={title} detail={opts.detail} action={opts.action} />, {
     id: opts.id,
     duration,
