@@ -8,13 +8,13 @@ const addLinks = vi.fn(async () => ({ ok: true, played: true }));
 vi.mock('@/features/link-input/useAddLinks', () => ({ useAddLinks: () => addLinks }));
 vi.mock('@/features/player/PlayerProvider', () => ({ usePlayer: () => ({ current: { id: 'jNQXAC9IVRw' } }) }));
 // "Ask before reloading" (Settings → App) and "running as the installed app", per test.
-const flags = { confirmBeforeReload: false, standalone: false };
+const flags = { confirmBeforeReload: false, pullToRefresh: false, standalone: false };
 vi.mock('@/features/settings/settingsRepo', () => ({ useSettings: () => ({ settings: {} }), useSetting: (k) => [flags[k], () => {}] }));
 vi.mock('@/features/pwa/installPrompt', () => ({ isStandalone: () => flags.standalone }));
 const notifyInfo = vi.fn();
 vi.mock('@/lib/notify', () => ({ notify: { info: (...a) => notifyInfo(...a), warning: vi.fn(), success: vi.fn() } }));
 
-const { ShareHandler, LeaveGuard } = await import('@/features/ui/AppEffects');
+const { ShareHandler, LeaveGuard, PullToRefresh } = await import('@/features/ui/AppEffects');
 
 let root;
 let host;
@@ -65,5 +65,19 @@ describe('Share → Calmplay (phones)', () => {
     expect(leave()).toBe(false);              // hidden (a video shared from another app): never
     vis.mockRestore();
     Object.assign(flags, { confirmBeforeReload: false, standalone: false });
+  });
+
+  it('pull to refresh: off by default in the installed app, on when switched on; a browser tab is left alone', async () => {
+    const ptr = () => document.documentElement.dataset.ptr;
+    const again = async () => { await act(async () => { root.unmount(); }); host.remove(); await mount(<PullToRefresh />); };
+    await mount(<PullToRefresh />);
+    expect(ptr()).toBe(undefined);            // a browser tab: the browser decides
+    flags.standalone = true;
+    await again();
+    expect(ptr()).toBe('off');                // the installed app: pulling down never reloads
+    flags.pullToRefresh = true;
+    await again();
+    expect(ptr()).toBe(undefined);            // switched on in Settings
+    Object.assign(flags, { pullToRefresh: false, standalone: false });
   });
 });

@@ -257,3 +257,19 @@ export function LeaveGuard() {
   }, [on]);
   return null;
 }
+
+/**
+ * Pull to refresh (installed app): the phone's "pull down from the top to reload". Off by
+ * default — scrolling back up a list or the queue must never reload the app by accident.
+ * Settings → App → Pull down to refresh turns it back on. In a browser tab the browser decides.
+ */
+export function PullToRefresh() {
+  const [wanted] = useSetting('pullToRefresh');
+  const off = isStandalone() && !wanted;
+  useEffect(() => {
+    const root = document.documentElement;
+    if (off) root.dataset.ptr = 'off'; else delete root.dataset.ptr;
+    return () => { delete root.dataset.ptr; };
+  }, [off]);
+  return null;
+}

@@ -951,3 +951,8 @@ body:has([data-player-slot][data-dock][data-mode="mini"]) main { padding-bottom:
   .update-banner-actions { flex: 1 0 100%; justify-content: flex-end; }
   .update-banner-actions .btn { min-height: 40px; }
 }
+
+/* Installed app, "Pull down to refresh" off (the default — PullToRefresh in AppEffects): pulling
+   down at the top never reloads the app; the page and its lists just stop at the top. */
+html[data-ptr="off"], html[data-ptr="off"] body { overscroll-behavior-y: none; }
+html[data-ptr="off"] .scroll-y { overscroll-behavior-y: contain; }

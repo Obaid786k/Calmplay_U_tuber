@@ -279,6 +279,14 @@ export default function SettingsPage() {
               <UpdatesRow />
               {isStandalone() ? (
                 <ToggleRow
+                  title="Pull down to refresh"
+                  description="Pull the page down from the very top to reload the app. Off: pulling down never reloads it — no accidental reloads while you scroll back up."
+                  checked={s.pullToRefresh}
+                  onChange={set('pullToRefresh')}
+                />
+              ) : null}
+              {isStandalone() ? (
+                <ToggleRow
                   title="Ask before reloading"
                   description="While a video is on, ask first when the app is about to reload or close (pull to refresh, closing the window). Off: it never asks. Updates never ask."
                   checked={s.confirmBeforeReload}

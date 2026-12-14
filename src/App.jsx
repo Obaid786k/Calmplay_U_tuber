@@ -11,7 +11,7 @@ import { CinemaBackdrop, CinemaTopBar } from '@/features/player/Cinema';
 import OfflineBanner from '@/features/pwa/OfflineBanner';
 import UpdatePrompt, { UpdateBanner } from '@/features/pwa/UpdatePrompt';
 import ShortcutsDialog from '@/features/ui/ShortcutsDialog';
-import { ThemeSync, DataUpkeep, ShareHandler, LinkCatcher, WatchLogger, LeaveGuard } from '@/features/ui/AppEffects';
+import { ThemeSync, DataUpkeep, ShareHandler, LinkCatcher, WatchLogger, LeaveGuard, PullToRefresh } from '@/features/ui/AppEffects';
 import { useShortcuts } from '@/features/ui/useShortcuts';
 import { useUi } from '@/features/ui/UiProvider';
 import { usePlayer } from '@/features/player/PlayerProvider';
@@ -134,6 +134,7 @@ export default function App() {
       <LinkCatcher />
       <WatchLogger />
       <LeaveGuard />
+      <PullToRefresh />
     </div>
   );
 }

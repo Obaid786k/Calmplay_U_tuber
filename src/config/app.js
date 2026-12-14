@@ -128,6 +128,7 @@ export const DEFAULT_SETTINGS = {
   showSuggestions: false, // "Mix for you" opened under the player; closed = bigger player
   resumeOnStart: true,    // on reload, the last video carries on playing from where it was
   confirmBeforeReload: false, // installed app only: ask "Reload?" before it reloads / closes while a video is on
+  pullToRefresh: false,   // installed app only: pulling the page down from the top reloads it (off = never)
   loopQueue: false,
   repeatOne: false,
   captions: false,        // captions on every video (C, or the CC button)
