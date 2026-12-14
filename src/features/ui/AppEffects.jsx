@@ -88,19 +88,51 @@ export function DataUpkeep() {
   return null;
 }
 
-/** Installed-app share target: "Share → Calmplay" lands here as ?title=&text=&url=. */
+/**
+ * "Share → Calmplay" (phones, the installed app; Android): the shared video plays right away —
+ * also when something else was playing (that one stays in the queue).
+ *  · The app wasn't open: it opens at /?url=&text=&title= (manifest share_target) — read once at
+ *    startup (shareTarget.js), then the address bar is cleaned.
+ *  · The app was open: where the browser supports it (manifest launch_handler: focus-existing),
+ *    the open app gets the link through window.launchQueue — no reload, nothing interrupted.
+ *    Elsewhere the browser reloads it at that address, which is the case above.
+ * Only the YouTube links of the share count: apps also send the video's title, and its words are
+ * not "links that couldn't be added".
+ */
 export function ShareHandler() {
   const addLinks = useAddLinks();
+  const addRef = useRef(addLinks);
+  addRef.current = addLinks;
   const done = useRef(false);
+
   useEffect(() => {
-    if (done.current || !SHARED_TEXT) return;
+    if (done.current) return;
     done.current = true;
-    window.history.replaceState(null, '', '/');
-    addLinks(SHARED_TEXT, 'auto').then((r) => {
-      if (!r.ok && r.message) notify.info("That share didn't include a video link", { id: 'share' });
+    const initial = window.location.search;
+    if (SHARED_TEXT) {
+      window.history.replaceState(null, '', '/');
+      playShared(addRef.current, SHARED_TEXT);
+    }
+    // Launches while the app is open (and, on some browsers, this first launch once more).
+    window.launchQueue?.setConsumer?.((params) => {
+      if (!params?.targetURL) return;
+      let url;
+      try { url = new URL(params.targetURL); } catch { return; }
+      if (url.search && url.search === initial && SHARED_TEXT) return; // the launch read above
+      const q = url.searchParams;
+      const text = [q.get('url'), q.get('text'), q.get('title')].filter(Boolean).join(' ');
+      if (text) playShared(addRef.current, text);
     });
-  }, [addLinks]);
+  }, []);
   return null;
+}
+
+function playShared(addLinks, text) {
+  const links = String(text).split(/\s+/).filter((t) => /youtu\.?be/i.test(t)).join(' ');
+  if (!links) { notify.info("That share didn't include a video link", { id: 'share' }); return; }
+  addLinks(links, 'play').then((r) => {
+    if (!r.ok && r.message) notify.info("That share didn't include a video link", { id: 'share' });
+  });
 }
 
 /** Typing somewhere: a paste there is meant for that box, not for the queue. */
@@ -214,7 +246,9 @@ export function LeaveGuard() {
   useEffect(() => {
     if (!on) return undefined;
     const onBeforeUnload = (e) => {
-      if (leaveAllowed()) return;
+      // Hidden: not the user reloading this page (they're in another app — e.g. sharing a video
+      // to Calmplay, which reopens it at the shared link). Never ask then.
+      if (leaveAllowed() || document.visibilityState === 'hidden') return;
       e.preventDefault();
       e.returnValue = ''; // older browsers need this to show the box
     };

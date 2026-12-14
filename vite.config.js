@@ -27,6 +27,10 @@ export default defineConfig({
           { src: 'icons/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
         share_target: { action: '/', method: 'GET', enctype: 'application/x-www-form-urlencoded', params: { title: 'title', text: 'text', url: 'url' } },
+        // Opening the app (its icon, or Share → Calmplay) while it's already open brings that window
+        // forward instead of loading it again: the video keeps playing and a shared link arrives
+        // through window.launchQueue (ShareHandler). Browsers without it ignore this.
+        launch_handler: { client_mode: ['focus-existing', 'auto'] },
         // Lets a normal browser tab ask "is Calmplay already installed?" (getInstalledRelatedApps),
         // so the Install button disappears once it is.
         related_applications: [{ platform: 'webapp', url: '/manifest.webmanifest' }],
