@@ -11,8 +11,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { APP_VERSION, REGIONS, MAX_QUEUE, CINEMA, POLICY_SAFE } from '@/config/app';
 import Dialog from '@/components/ui/Dialog';
 import InstallButton from '@/features/pwa/InstallButton';
-import { useInstallState } from '@/features/pwa/installPrompt';
-import { checkForUpdate } from '@/features/pwa/UpdatePrompt';
+import { useInstallState, isStandalone } from '@/features/pwa/installPrompt';
+import { checkForUpdate, applyUpdate, useUpdateState } from '@/features/pwa/updateStore';
 import {
   BackIcon, KeyboardIcon, UserIcon, SunIcon, AutoplayIcon, SearchIcon, HistoryIcon, InfoIcon, CheckIcon, DeleteIcon, AlertIcon,
   ArchiveIcon, DownloadIcon, UploadIcon, FilmIcon,
@@ -276,9 +276,15 @@ export default function SettingsPage() {
                   <InstallButton />
                 </Row>
               ) : null}
-              <Row title="Updates" description={`You're on version ${APP_VERSION}.`}>
-                <button type="button" className="btn" onClick={checkForUpdate}>Check for updates</button>
-              </Row>
+              <UpdatesRow />
+              {isStandalone() ? (
+                <ToggleRow
+                  title="Ask before reloading"
+                  description="While a video is on, ask first when the app is about to reload or close (pull to refresh, closing the window). Off: it never asks. Updates never ask."
+                  checked={s.confirmBeforeReload}
+                  onChange={set('confirmBeforeReload')}
+                />
+              ) : null}
             </Card>
           </Section>
         </div>
@@ -461,6 +467,29 @@ function Card({ children }) {
 }
 
 /** "What it does" on the left, the control on the right; wraps under on narrow screens. */
+/**
+ * Updates: the version you're on and what the last check found. "Check for updates" always
+ * answers (up to date / update ready / couldn't check); when one is ready the button installs it.
+ */
+function UpdatesRow() {
+  const { ready, checking, checkedAt } = useUpdateState();
+  const status = ready
+    ? 'A new version is ready.'
+    : checkedAt ? `Up to date — checked at ${new Date(checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : 'Checked by itself every 30 minutes and when you come back to the app.';
+  return (
+    <Row title="Updates" description={`You're on version ${APP_VERSION}. ${status}`}>
+      {ready ? (
+        <button type="button" className="btn btn-primary" onClick={applyUpdate}>Update now</button>
+      ) : (
+        <button type="button" className="btn" onClick={() => checkForUpdate()} disabled={checking} aria-busy={checking || undefined}>
+          {checking ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-line-strong border-t-primary" aria-hidden="true" /> : null}
+          {checking ? 'Checking…' : 'Check for updates'}
+        </button>
+      )}
+    </Row>
+  );
+}
+
 function Row({ title, description, htmlFor, children }) {
   const Label = htmlFor ? 'label' : 'div';
   return (

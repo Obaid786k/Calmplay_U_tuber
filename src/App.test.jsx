@@ -177,10 +177,10 @@ describe('pages, the floating mini player and the video', () => {
     untouched();
     expect(yt.calls).toEqual(before);
 
-    // ---- reload / close while a video is on: the browser asks first ----
+    // ---- reload / close while a video is on: no "Reload?" box (it's an installed-app option, off) ----
     const leave = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(leave);
-    expect(leave.defaultPrevented).toBe(true);
+    expect(leave.defaultPrevented).toBe(false);
 
     // ---- 1. open the Library (H, History tab): mini player at the saved position, still playing ----
     await press('h');

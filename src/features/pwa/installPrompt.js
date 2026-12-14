@@ -25,6 +25,10 @@ if (typeof window !== 'undefined') {
     .catch(() => {});
 }
 
+/** Running as the installed app (its own window / home-screen icon), not a browser tab. */
+export const isStandalone = () => typeof window !== 'undefined'
+  && (!!window.matchMedia?.('(display-mode: standalone)').matches || window.navigator?.standalone === true);
+
 const ua = () => (typeof navigator === 'undefined' ? '' : navigator.userAgent);
 // iPadOS 13+ reports itself as a Mac, so also check for a touch screen.
 const isIos = () => (/iphone|ipad|ipod/i.test(ua()) && !window.MSStream)

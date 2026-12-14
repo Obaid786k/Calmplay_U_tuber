@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useSettings } from '@/features/settings/settingsRepo';
+import { useSettings, useSetting } from '@/features/settings/settingsRepo';
 import { useAddLinks } from '@/features/link-input/useAddLinks';
 import { db, pruneExpiredData, protectStorage } from '@/lib/db';
 import { refreshStaleDetails } from '@/lib/freshness';
@@ -11,6 +11,7 @@ import { LinkIcon } from '@/components/icons';
 import { useUi } from '@/features/ui/UiProvider';
 import { usePlayer } from '@/features/player/PlayerProvider';
 import { leaveAllowed } from '@/lib/leaveGuard';
+import { isStandalone } from '@/features/pwa/installPrompt';
 
 /**
  * Applies the theme and motion setting to <html>.
@@ -235,19 +236,18 @@ export function LinkCatcher() {
 export { WatchLogger } from '@/features/stats/watchLog';
 
 /**
- * Reload (pull-to-refresh, the reload button) or closing the tab while a video is on asks first —
- * the browser's own "Reload site?" box (its wording can't be changed). Nothing is lost either way
- * (queue, history and the position are saved), but the video stops. iPhone Safari never shows
- * this box. The app's own reloads (update, crash) don't ask: see lib/leaveGuard.
+ * "Reload / leave this page?" — the browser's own confirm while a video is on. Off unless you
+ * switch it on (Settings → App → Ask before reloading), and only in the installed app: in a
+ * browser tab it never asks. The app's own reloads (Update, Reload after a crash) never ask
+ * (see lib/leaveGuard), and neither does a hidden app (e.g. a video shared to it from another app).
  */
 export function LeaveGuard() {
   const { current } = usePlayer();
-  const on = !!current;
+  const [wanted] = useSetting('confirmBeforeReload');
+  const on = !!current && !!wanted && isStandalone();
   useEffect(() => {
     if (!on) return undefined;
     const onBeforeUnload = (e) => {
-      // Hidden: not the user reloading this page (they're in another app — e.g. sharing a video
-      // to Calmplay, which reopens it at the shared link). Never ask then.
       if (leaveAllowed() || document.visibilityState === 'hidden') return;
       e.preventDefault();
       e.returnValue = ''; // older browsers need this to show the box

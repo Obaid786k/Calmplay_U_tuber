@@ -127,6 +127,7 @@ export const DEFAULT_SETTINGS = {
   backgroundPlay: true, // keep the queue going while the tab is hidden / minimised
   showSuggestions: false, // "Mix for you" opened under the player; closed = bigger player
   resumeOnStart: true,    // on reload, the last video carries on playing from where it was
+  confirmBeforeReload: false, // installed app only: ask "Reload?" before it reloads / closes while a video is on
   loopQueue: false,
   repeatOne: false,
   captions: false,        // captions on every video (C, or the CC button)

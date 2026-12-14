@@ -7,6 +7,10 @@ vi.mock('@/features/ui/shareTarget', () => ({ SHARED_TEXT: 'https://youtu.be/jNQ
 const addLinks = vi.fn(async () => ({ ok: true, played: true }));
 vi.mock('@/features/link-input/useAddLinks', () => ({ useAddLinks: () => addLinks }));
 vi.mock('@/features/player/PlayerProvider', () => ({ usePlayer: () => ({ current: { id: 'jNQXAC9IVRw' } }) }));
+// "Ask before reloading" (Settings → App) and "running as the installed app", per test.
+const flags = { confirmBeforeReload: false, standalone: false };
+vi.mock('@/features/settings/settingsRepo', () => ({ useSettings: () => ({ settings: {} }), useSetting: (k) => [flags[k], () => {}] }));
+vi.mock('@/features/pwa/installPrompt', () => ({ isStandalone: () => flags.standalone }));
 const notifyInfo = vi.fn();
 vi.mock('@/lib/notify', () => ({ notify: { info: (...a) => notifyInfo(...a), warning: vi.fn(), success: vi.fn() } }));
 
@@ -46,12 +50,20 @@ describe('Share → Calmplay (phones)', () => {
     expect(notifyInfo).toHaveBeenCalledWith("That share didn't include a video link", { id: 'share' });
   });
 
-  it('reload confirm: asks while you look at the app, never while it is hidden (sharing from another app)', async () => {
-    await mount(<LeaveGuard />);
+  it('reload confirm: off by default; only in the installed app when switched on; never while hidden', async () => {
     const leave = () => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; };
-    expect(leave()).toBe(true);
+    const again = async () => { await act(async () => { root.unmount(); }); host.remove(); await mount(<LeaveGuard />); };
+    await mount(<LeaveGuard />);
+    expect(leave()).toBe(false);              // default: never asks
+    flags.confirmBeforeReload = true;
+    await again();
+    expect(leave()).toBe(false);              // switched on, but a browser tab: never asks
+    flags.standalone = true;
+    await again();
+    expect(leave()).toBe(true);               // the installed app, switched on: asks
     const vis = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-    expect(leave()).toBe(false);
+    expect(leave()).toBe(false);              // hidden (a video shared from another app): never
     vis.mockRestore();
+    Object.assign(flags, { confirmBeforeReload: false, standalone: false });
   });
 });
