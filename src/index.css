@@ -932,27 +932,57 @@ body:has([data-player-slot][data-dock][data-mode="mini"]) main { padding-bottom:
   .cinema-top .cinema-exit::after { content: ''; position: absolute; inset: -9px; }
 }
 
-/* ---------- "A new version is ready" (UpdateBanner): a strip under the top bar ----------
-   Stays until you choose: Later (hide) or Update (reload into the new version). Material banner:
-   icon · title + one line · text button + filled button; arrives with the enter easing. */
-.update-banner {
-  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; flex-shrink: 0;
-  padding: 10px 16px; border-bottom: 1px solid var(--line);
-  background: color-mix(in oklab, var(--primary-soft) 70%, var(--panel)); color: var(--ink);
-  animation: update-in var(--dur-med) var(--ease-enter);
+/* ---------- "Update available" (UpdateCard): one quiet card at the top of Settings ----------
+   The pattern of a phone's own Settings: icon · title + one line · one filled button, on a soft
+   primary tint. It slides in once (enter easing) and its icon glows out twice, then stays still. */
+.update-card {
+  display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 14px; border-radius: 16px;
+  background: color-mix(in oklab, var(--primary-soft) 55%, var(--panel));
+  border: 1px solid color-mix(in oklab, var(--primary) 22%, transparent);
+  color: var(--ink);
+  animation: update-card-in var(--dur-long) var(--ease-enter) both;
 }
-@keyframes update-in { from { opacity: 0; transform: translateY(-8px); } }
-.update-banner-icon { flex: 0 0 28px; height: 28px; border-radius: 999px; display: flex; align-items: center; justify-content: center; background: var(--primary); color: var(--on-primary); }
-.update-banner-title { font-size: 13.5px; font-weight: 700; line-height: 20px; }
-.update-banner-detail { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
-.update-banner-actions { display: flex; gap: 8px; margin-left: auto; }
+@keyframes update-card-in { from { opacity: 0; transform: translateY(-6px) scale(.985); } }
+.update-card-icon {
+  position: relative; flex: 0 0 36px; height: 36px; border-radius: 999px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--primary); color: var(--on-primary);
+}
+.update-card-icon::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  animation: update-card-glow 1.6s var(--ease-standard) .5s 2 both;
+}
+@keyframes update-card-glow {
+  from { box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 45%, transparent); }
+  to { box-shadow: 0 0 0 10px color-mix(in oklab, var(--primary) 0%, transparent); }
+}
+.update-card-title { font-size: 14px; font-weight: 700; line-height: 20px; }
+.update-card-detail { font-size: 12.5px; line-height: 18px; color: var(--ink-muted); }
+.update-card-action { flex: none; }
 @media (max-width: 639.98px) {
-  .update-banner { padding: 10px 12px; }
-  .update-banner-actions { flex: 1 0 100%; justify-content: flex-end; }
-  .update-banner-actions .btn { min-height: 40px; }
+  .update-card { align-items: flex-start; padding: 12px; }
+  .update-card-action { align-self: center; min-height: 40px; }
 }
+@media (prefers-reduced-motion: reduce) { .update-card, .update-card-icon::after { animation: none; } }
+html[data-motion="reduce"] .update-card, html[data-motion="reduce"] .update-card-icon::after { animation: none; }
 
 /* Installed app, "Pull down to refresh" off (the default — PullToRefresh in AppEffects): pulling
    down at the top never reloads the app; the page and its lists just stop at the top. */
 html[data-ptr="off"], html[data-ptr="off"] body { overscroll-behavior-y: none; }
 html[data-ptr="off"] .scroll-y { overscroll-behavior-y: contain; }
+
+/* "Update ready" dot (UpdateDot — a Material 3 small badge): the same 8px error-coloured dot on
+   Settings in the rail / phone bar, the App chip in Settings and the Updates row. It sits on the
+   icon's top-right corner, with a ring in the bar's colour so it reads on any icon or pill. */
+.update-dot {
+  position: absolute; top: -2px; right: -3px; width: 8px; height: 8px; border-radius: 999px;
+  background: var(--danger); box-shadow: 0 0 0 2px var(--panel); pointer-events: none;
+  animation: update-dot-in var(--dur-med) var(--ease-enter) both;
+}
+.update-dot-inline { position: relative; top: -1px; right: auto; display: inline-block; flex: none; margin-left: 6px; vertical-align: middle; box-shadow: none; }
+.nav-item > .update-dot-inline { margin-left: -4px; } /* the chip's 10px gap → the same 6px as elsewhere */
+@keyframes update-dot-in { from { transform: scale(0); } to { transform: scale(1); } }
+/* Phone bar and touch rail: the icon sits in the middle of a 56 × 32 pill. */
+@media (max-width: 767.98px), (pointer: coarse) {
+  nav[data-bottom-nav] .nav-ind > .update-dot, nav[data-rail] .nav-ind > .update-dot { top: 4px; right: auto; left: calc(50% + 6px); }
+}

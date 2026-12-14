@@ -4,12 +4,13 @@ import { allowLeave } from '@/lib/leaveGuard';
 
 /*
   App updates (service worker, vite-plugin-pwa "prompt" mode), in one place:
-    ready      — a new version is downloaded and waiting: the Update banner shows (UpdateBanner)
+    ready      — a new version is downloaded and waiting: a dot on Settings (UpdateDot) and the
+                 Update card at the top of Settings (UpdateCard) show
     checking   — a check is running (Settings → Check for updates shows it)
     checkedAt  — when the last check finished (Settings says "checked at …")
-    dismissed  — "Later" on the banner: hidden until the next check finds it again
+    dismissed  — not used by the app now (the old banner's "Later")
   New versions are looked for when the app starts, every 30 minutes while it's open, and when
-  you come back to it — so after a deploy the banner turns up on its own. Updating reloads the
+  you come back to it — so after a deploy the dot and the card turn up on their own. Updating reloads the
   app; it never happens by itself under a playing video.
 */
 

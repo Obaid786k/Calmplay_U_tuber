@@ -9,7 +9,7 @@ import NowPlaying from '@/features/player/NowPlaying';
 import Suggestions from '@/features/player/Suggestions';
 import { CinemaBackdrop, CinemaTopBar } from '@/features/player/Cinema';
 import OfflineBanner from '@/features/pwa/OfflineBanner';
-import UpdatePrompt, { UpdateBanner } from '@/features/pwa/UpdatePrompt';
+import UpdatePrompt from '@/features/pwa/UpdatePrompt';
 import ShortcutsDialog from '@/features/ui/ShortcutsDialog';
 import { ThemeSync, DataUpkeep, ShareHandler, LinkCatcher, WatchLogger, LeaveGuard, PullToRefresh } from '@/features/ui/AppEffects';
 import { useShortcuts } from '@/features/ui/useShortcuts';
@@ -76,7 +76,6 @@ export default function App() {
       <OfflineBanner />
       {focusMode ? <CinemaTopBar /> : <TopBar />}
       {/* A new version after a deploy: "Update" right here, until you choose (not in cinema mode). */}
-      {!focusMode ? <UpdateBanner /> : null}
       <div className={cn('flex min-h-0 flex-1', focusMode && 'relative z-1')}>
         {!focusMode ? <Rail /> : null}
         <div className="scroll-y flex min-w-0 flex-1 flex-col lg:flex-row lg:overflow-hidden">

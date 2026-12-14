@@ -13,6 +13,8 @@ import Dialog from '@/components/ui/Dialog';
 import InstallButton from '@/features/pwa/InstallButton';
 import { useInstallState, isStandalone } from '@/features/pwa/installPrompt';
 import { checkForUpdate, applyUpdate, useUpdateState } from '@/features/pwa/updateStore';
+import UpdateDot from '@/features/pwa/UpdateDot';
+import UpdateCard from '@/features/pwa/UpdateCard';
 import {
   BackIcon, KeyboardIcon, UserIcon, SunIcon, AutoplayIcon, SearchIcon, HistoryIcon, InfoIcon, CheckIcon, DeleteIcon, AlertIcon,
   ArchiveIcon, DownloadIcon, UploadIcon, FilmIcon,
@@ -89,6 +91,8 @@ export default function SettingsPage() {
         </div>
       </header>
 
+      <UpdateCard />
+
       <div className="grid gap-6 @4xl/stage:grid-cols-[200px_minmax(0,1fr)] @4xl/stage:gap-10">
         {/* Section menu: chips on top (narrow), a sticky list on the left (wide). */}
         <nav
@@ -103,7 +107,7 @@ export default function SettingsPage() {
               aria-current={active === id ? 'true' : undefined}
               onClick={(e) => { e.preventDefault(); goTo(id); }}
             >
-              <Icon size={17} />{label}
+              <Icon size={17} />{label}{id === 'app' ? <UpdateDot inline /> : null}
             </a>
           ))}
         </nav>
@@ -485,7 +489,7 @@ function UpdatesRow() {
     ? 'A new version is ready.'
     : checkedAt ? `Up to date — checked at ${new Date(checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : 'Checked by itself every 30 minutes and when you come back to the app.';
   return (
-    <Row title="Updates" description={`You're on version ${APP_VERSION}. ${status}`}>
+    <Row title={<>Updates<UpdateDot inline /></>} description={`You're on version ${APP_VERSION}. ${status}`}>
       {ready ? (
         <button type="button" className="btn btn-primary" onClick={applyUpdate}>Update now</button>
       ) : (

@@ -3,6 +3,7 @@ import { useQueue } from '@/features/queue/useQueue';
 import { useUi } from '@/features/ui/UiProvider';
 import { useSetting } from '@/features/settings/settingsRepo';
 import { useMonthCount } from '@/features/history/useHistory';
+import UpdateDot from '@/features/pwa/UpdateDot';
 
 const ITEMS = [
   { id: 'home', label: 'Home', Icon: HomeIcon, title: 'Home' },
@@ -44,7 +45,7 @@ export default function Rail() {
     <nav aria-label="Main" data-rail className="hidden w-[72px] shrink-0 flex-col items-center gap-1.5 border-r border-line bg-panel px-2 pb-4 pt-3.5 md:flex">
       {ITEMS.map(({ id, label, Icon, title }) => (
         <button key={id} type="button" className="rail-item" aria-current={isActive(id)} title={title} onClick={() => go(id)}>
-          <span className="nav-ind"><Icon size={20} /></span>
+          <span className="nav-ind"><Icon size={20} />{id === 'settings' ? <UpdateDot /> : null}</span>
           {label}
         </button>
       ))}
@@ -78,7 +79,7 @@ export function BottomNav() {
   const [first, ...rest] = ITEMS;
   const item = ({ id, label, Icon }) => (
     <button key={id} type="button" className="rail-item min-w-0 flex-1" aria-current={isActive(id) && !sheetOpen} onClick={() => go(id)}>
-      <span className="nav-ind"><Icon size={22} /></span>
+      <span className="nav-ind"><Icon size={22} />{id === 'settings' ? <UpdateDot /> : null}</span>
       {label}
     </button>
   );
