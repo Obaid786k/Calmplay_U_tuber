@@ -26,7 +26,10 @@ export default function Thumbnail({ video, onPlay, label = 'Play now', width = 1
           width={width}
           height={height}
           loading="lazy"
-          className="h-full w-full object-cover"
+          decoding="async"
+          className="thumb-img h-full w-full object-cover"
+          ref={(el) => { if (el?.complete && el.naturalWidth) el.dataset.loaded = ''; }}
+          onLoad={(e) => { e.currentTarget.dataset.loaded = ''; }}
           onError={() => setBroken(true)}
         />
       ) : (

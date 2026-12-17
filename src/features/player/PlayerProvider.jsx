@@ -8,6 +8,7 @@ import { describePlayerError } from '@/features/player/playerErrors';
 import { resumeStore } from '@/features/player/resumeStore';
 import { usePlayerControls, showCaptions, hideCaptions } from '@/features/player/usePlayerControls';
 import { useMediaSession } from '@/features/player/useMediaSession';
+import { primeKeepAlive, keepAwake } from '@/features/player/audioKeepAlive';
 import { makeSleep, sleepDue, sleepSetText } from '@/features/player/sleepTimer';
 import { notify } from '@/lib/notify';
 import { flashOsd } from '@/features/player/osd';
@@ -734,14 +735,22 @@ export function PlayerProvider({ children }) {
     try { ytRef.current?.unMute?.(); } catch { /* not ready */ }
     setNote((n) => (n?.kind === 'muted' ? null : n));
   }, []);
+  // A tap, a key — or an earbud / media-key press (below): sound back on, output kept awake.
+  const onGesture = useCallback(() => { primeKeepAlive(); restoreSound(); }, [restoreSound]);
   useEffect(() => {
-    document.addEventListener('pointerdown', restoreSound, true);
-    document.addEventListener('keydown', restoreSound, true);
+    document.addEventListener('pointerdown', onGesture, true);
+    document.addEventListener('keydown', onGesture, true);
     return () => {
-      document.removeEventListener('pointerdown', restoreSound, true);
-      document.removeEventListener('keydown', restoreSound, true);
+      document.removeEventListener('pointerdown', onGesture, true);
+      document.removeEventListener('keydown', onGesture, true);
     };
-  }, [restoreSound]);
+  }, [onGesture]);
+
+  // Bluetooth earbuds / speakers: keep the sound output awake while a video loads, buffers or
+  // plays (and briefly after), so the start of the next video isn't lost (audioKeepAlive.js).
+  useEffect(() => {
+    keepAwake(status === 'loading' || status === 'buffering' || status === 'playing');
+  }, [status]);
 
   // ---------- keys work after clicking the video ----------
   // A click inside the YouTube player moves keyboard focus into its iframe, and from then on every
@@ -776,16 +785,24 @@ export function PlayerProvider({ children }) {
   }, []);
 
   // ---------- lock screen, notification and media keys ----------
+  // Earbuds (TWS: tap = play / pause, double = next, triple = previous), headphones, media keys,
+  // the lock screen: each press counts like a tap on the app (sound back on if it was playing
+  // muted, output kept awake), then does the same as the app's own buttons. Play while the queue
+  // is waiting to move on (background play off) moves on, instead of replaying the old video.
   useMediaSession({
     current,
     status,
     actions: {
-      play,
+      play: () => {
+        onGesture();
+        if (pendingRef.current) { setPendingAdvance(false); playNextRef.current({ auto: false }); return; }
+        play();
+      },
       pause,
-      next: () => playNextRef.current({ auto: false }),
-      previous: playPrevious,
-      seekBy: controls.seekBy,
-      seekTo: controls.seekTo,
+      next: () => { onGesture(); playNextRef.current({ auto: false }); },
+      previous: () => { onGesture(); playPrevious(); },
+      seekBy: (s) => { onGesture(); controls.seekBy(s); },
+      seekTo: (s) => { onGesture(); controls.seekTo(s); },
       position: getTimes,
     },
   });

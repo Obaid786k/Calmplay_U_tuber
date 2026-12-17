@@ -135,35 +135,51 @@ describe('refreshStaleDetails (YouTube details: refreshed, never your data delet
   });
 });
 
-describe('play next', () => {
+describe('play next (the top of the queue)', () => {
   const titles = async () => (await queueRepo.all()).map((r) => r.title);
 
-  it('puts added videos right after the playing one, in the order they were added', async () => {
+  it('puts added videos right under the playing one — the newest on top, a batch in its order', async () => {
     await queueRepo.addMany([v('a'), v('b'), v('c')]);
     const [a] = await queueRepo.all();
     queueRepo.setPlaying(a.id);
     const r1 = await queueRepo.addMany([v('x')], { next: true });
     await queueRepo.addMany([v('y'), v('z')], { next: true });
     expect(r1.next).toBe(true);
-    expect(await titles()).toEqual(['Video a', 'Video x', 'Video y', 'Video z', 'Video b', 'Video c']);
+    expect(await titles()).toEqual(['Video a', 'Video y', 'Video z', 'Video x', 'Video b', 'Video c']);
   });
 
-  it('with nothing playing from the queue, adds at the end', async () => {
+  it('with nothing playing from the queue, adds at the very top', async () => {
     await queueRepo.addMany([v('a'), v('b')]);
     const r = await queueRepo.addMany([v('x')], { next: true });
-    expect(r.next).toBe(false);
-    expect(await titles()).toEqual(['Video a', 'Video b', 'Video x']);
+    expect(r.next).toBe(true);
+    expect(await titles()).toEqual(['Video x', 'Video a', 'Video b']);
   });
 
-  it('once a "play next" video starts, newer ones go after it (a drag resets the order)', async () => {
-    await queueRepo.addMany([v('a'), v('b')]);
+  it('under the playing row even when it is played from the middle of the queue', async () => {
+    await queueRepo.addMany([v('a'), v('b'), v('c')]);
+    const b = (await queueRepo.all())[1];
+    queueRepo.setPlaying(b.id);
+    await queueRepo.addMany([v('x')], { next: true });
+    expect(await titles()).toEqual(['Video a', 'Video b', 'Video x', 'Video c']);
+  });
+
+  it('a video already in the queue moves up instead of being doubled; the playing one stays', async () => {
+    await queueRepo.addMany([v('a'), v('b'), v('c')]);
     const [a] = await queueRepo.all();
     queueRepo.setPlaying(a.id);
-    await queueRepo.addMany([v('x'), v('y')], { next: true });
-    const x = (await queueRepo.all()).find((r) => r.title === 'Video x');
-    queueRepo.setPlaying(x.id);
-    await queueRepo.addMany([v('z')], { next: true });
-    expect(await titles()).toEqual(['Video a', 'Video x', 'Video y', 'Video z', 'Video b']);
+    const r = await queueRepo.addMany([v('c')], { next: true });
+    expect(r).toMatchObject({ added: 1, moved: 1, duplicates: 0, next: true });
+    expect(await titles()).toEqual(['Video a', 'Video c', 'Video b']);
+    const again = await queueRepo.addMany([v('a')], { next: true });
+    expect(again).toMatchObject({ added: 0, duplicates: 1 });
+    expect(await titles()).toEqual(['Video a', 'Video c', 'Video b']);
+  });
+
+  it('a full queue still takes the moves, and as many new ones as fit', async () => {
+    await queueRepo.addMany(Array.from({ length: MAX_QUEUE }, (_, i) => v(`q${i}`)));
+    const r = await queueRepo.addMany([v('new'), v('q9')], { next: true });
+    expect(r).toMatchObject({ added: 1, moved: 1, full: true });
+    expect((await titles())[0]).toBe('Video q9');
   });
 });
 

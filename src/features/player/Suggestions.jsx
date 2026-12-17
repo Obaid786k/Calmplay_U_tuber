@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { usePlayer } from '@/features/player/PlayerProvider';
 import { useSetting } from '@/features/settings/settingsRepo';
 import { useUi } from '@/features/ui/UiProvider';
@@ -9,6 +9,7 @@ import VideoCard from '@/components/ui/VideoCard';
 import { ChevronDownIcon, SparkIcon, PlayIcon, RefreshIcon, PlusIcon, BookmarkIcon } from '@/components/icons';
 
 const MIN_MIX = 3; // fewer than this: not worth a section yet
+const PAGE = 12;   // cards per page: the next page loads as you scroll near the end
 
 /**
  * "Mix for you", under the now-playing block, same width as the player — suggestions made on
@@ -23,8 +24,11 @@ export default function Suggestions() {
   const [openSetting, setOpen] = useSetting('showSuggestions');
   const { add } = useQueue();
   const { playVideos } = usePlaylistActions();
-  const { mix, refresh } = useMix(12);
+  const [pages, setPages] = useState(1);
+  const { mix, refresh, hasMore, round } = useMix(PAGE, { pages });
+  const [, startTransition] = useTransition();
   const ref = useRef(null);
+  const moreRef = useRef(null);
   const open = !!openSetting || !current; // nothing playing: the mix is the best place to start
   const visible = mainView === 'player' && !focusMode && mix && mix.length >= MIN_MIX;
 
@@ -51,6 +55,22 @@ export default function Suggestions() {
       window.removeEventListener('touchmove', onTouchMove);
     };
   }, [visible, open, setOpen]);
+
+  // "New mix" starts again from the first page.
+  useEffect(() => { setPages(1); }, [round]);
+
+  // Endless list: placeholder cards sit at the end while there's more; when they come within
+  // ~600px of the screen the next page renders in their place (in a transition, so scrolling
+  // never waits for it). Pictures load lazily as they come close and fade in when ready.
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!visible || !open || !hasMore || !el || !('IntersectionObserver' in window)) return undefined;
+    const io = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting) startTransition(() => setPages((p) => p + 1));
+    }, { rootMargin: '0px 0px 600px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [visible, open, hasMore, pages]);
 
   if (!visible) return null;
   const videos = mix.map((m) => m.video);
@@ -99,9 +119,34 @@ export default function Suggestions() {
                 )}
               />
             ))}
+            {hasMore ? (
+              <>
+                <MixCardSkeleton ref={moreRef} />
+                <MixCardSkeleton />
+                <MixCardSkeleton className="hidden @2xl/stage:flex" />
+                <MixCardSkeleton className="hidden @5xl/stage:flex" />
+              </>
+            ) : null}
           </div>
+          {!hasMore && mix.length > PAGE ? (
+            <div className="flex items-center justify-center gap-2 py-2 text-xs text-ink-muted">
+              <span>That's everything from your history for now</span>
+              <button type="button" className="btn btn-ghost h-8 px-2.5 text-xs" onClick={refresh}><RefreshIcon size={14} />New mix</button>
+            </div>
+          ) : null}
         </>
       )}
     </section>
+  );
+}
+
+/** A card-shaped placeholder at the end of the mix while more is on its way. */
+function MixCardSkeleton({ ref, className = 'flex' }) {
+  return (
+    <div ref={ref} aria-hidden="true" data-mix-more className={`${className} flex-col gap-2 p-1.5`}>
+      <span className="skeleton aspect-video w-full rounded-[9px]" />
+      <span className="skeleton h-3 w-4/5" />
+      <span className="skeleton h-2.5 w-1/2" />
+    </div>
   );
 }

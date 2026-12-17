@@ -123,7 +123,7 @@ export const DEFAULT_SETTINGS = {
   theme: 'dark', // dark | light | dim | aurora | paper
   displayName: '',       // empty → the avatar shows a person icon
   autoplayNext: true,
-  queueAddMode: 'next', // next = added videos play right after the current one | end = at the end of the queue
+  queueAddMode: 'next', // next = added videos go to the top (under the playing one; newest plays next) | end = at the end
   backgroundPlay: true, // keep the queue going while the tab is hidden / minimised
   showSuggestions: false, // "Mix for you" opened under the player; closed = bigger player
   resumeOnStart: true,    // on reload, the last video carries on playing from where it was

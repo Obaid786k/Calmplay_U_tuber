@@ -46,10 +46,11 @@ const usable = (v) => v.embeddable !== false && v.liveStatus !== 'upcoming' && v
  *   excludeIds?: Iterable<string>, // the playing video, the queue…
  *   current?: { id: string, channelTitle?: string } | null,
  *   now?: number, seed?: number, size?: number,
+ *   fillUp?: boolean,             // more pages: once every channel has its 3, the rest follow
  * }} input
  * @returns {{ video: object, reason: string, score: number }[]}
  */
-export function buildMix({ history, playlistItems = [], playlistNames = new Map(), excludeIds = [], current = null, now = Date.now(), seed = 1, size = 12 }) {
+export function buildMix({ history, playlistItems = [], playlistNames = new Map(), excludeIds = [], current = null, now = Date.now(), seed = 1, size = 12, fillUp = false }) {
   const skip = new Set(excludeIds);
   if (current?.id) skip.add(current.id);
   const random = rng(seed);
@@ -87,16 +88,19 @@ export function buildMix({ history, playlistItems = [], playlistNames = new Map(
     };
   }).sort((a, b) => b.score - a.score);
 
-  // Keep it varied: a few per channel.
+  // Keep it varied: a few per channel. Loading more (fillUp): when that runs out, the rest follow in
+  // score order — after the varied ones, so what's already on screen never changes or moves.
   const perChannel = new Map();
   const out = [];
+  const later = [];
   for (const s of scored) {
     const ch = s.video.channelTitle || s.video.id;
     const n = perChannel.get(ch) ?? 0;
-    if (n >= PER_CHANNEL) continue;
+    if (n >= PER_CHANNEL) { later.push(s); continue; }
     perChannel.set(ch, n + 1);
     out.push(s);
-    if (out.length >= size) break;
+    if (out.length >= size) return out;
   }
+  if (fillUp) for (const s of later) { if (out.length >= size) break; out.push(s); }
   return out;
 }

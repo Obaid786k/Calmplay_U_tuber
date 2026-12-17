@@ -6,10 +6,11 @@ import { buildMix, hashSeed } from '@/features/mix/mix';
 
 /**
  * "Mix for you" for the playing video (see mix.js). Live: adding a mix video to the queue takes
- * it out of the mix. `refresh()` = "New mix".
- * @returns {{ mix: ReturnType<typeof buildMix> | null, refresh: () => void }}
+ * it out of the mix. `refresh()` = "New mix". `pages` > 1 loads more (Suggestions' endless list):
+ * the first cards stay as they were and more follow; `hasMore` = there are still some to show.
+ * @returns {{ mix: ReturnType<typeof buildMix> | null, refresh: () => void, hasMore: boolean, round: number }}
  */
-export function useMix(size = 12) {
+export function useMix(size = 12, { pages = 1 } = {}) {
   const { current } = usePlayer();
   const [round, setRound] = useState(0);
   const data = useLiveQuery(async () => {
@@ -22,15 +23,21 @@ export function useMix(size = 12) {
   const day = new Date().toDateString();
   const currentId = current?.id ?? '';
   const channel = current?.channelTitle ?? '';
-  const mix = useMemo(() => (data ? buildMix({
-    history: data.history,
-    playlistItems: data.playlistItems,
-    playlistNames: data.playlistNames,
-    excludeIds: data.queued,
-    current: currentId ? { id: currentId, channelTitle: channel } : null,
-    seed: hashSeed(`${currentId}|${day}|${round}`),
-    size,
-  }) : null), [data, currentId, channel, day, round, size]);
+  const { mix, hasMore } = useMemo(() => {
+    if (!data) return { mix: null, hasMore: false };
+    const args = {
+      history: data.history,
+      playlistItems: data.playlistItems,
+      playlistNames: data.playlistNames,
+      excludeIds: data.queued,
+      current: currentId ? { id: currentId, channelTitle: channel } : null,
+      seed: hashSeed(`${currentId}|${day}|${round}`),
+    };
+    // One more than shown, with the rest allowed in: tells whether another page has anything.
+    const ahead = buildMix({ ...args, size: size * pages + 1, fillUp: true });
+    const shown = pages > 1 ? ahead.slice(0, size * pages) : buildMix({ ...args, size });
+    return { mix: shown, hasMore: ahead.length > shown.length };
+  }, [data, currentId, channel, day, round, size, pages]);
 
-  return { mix, refresh: () => setRound((r) => r + 1) };
+  return { mix, refresh: () => setRound((r) => r + 1), hasMore, round };
 }

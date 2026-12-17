@@ -38,27 +38,13 @@ export function rowToVideo(row) {
   };
 }
 
-// The queue row on screen as "Playing" (set by the player). "Play next" inserts after it.
+// The queue row on screen as "Playing" (set by the player). "Play next" puts new rows right under it.
 let playingRowId = null;
-
-/**
- * Where "Play next" puts new rows: right after the playing row, and after the rows already added
- * with "Play next" since (flag upNext) — so several adds keep the order you added them in, like
- * a music app's "Play next". -1 → nothing is playing from the queue: add at the end.
- */
-function upNextIndex(rows) {
-  let i = rows.findIndex((r) => r.id === playingRowId);
-  if (i < 0) return -1;
-  while (rows[i + 1]?.upNext) i += 1;
-  return i;
-}
 
 export const queueRepo = {
   /** The player tells the queue which row is playing (null = none). */
   setPlaying(id) {
     playingRowId = id ?? null;
-    // A row that has started playing is no longer "waiting to play next".
-    if (id != null) db.queue.where('id').equals(id).modify((r) => { if (r.upNext) r.upNext = false; }).catch(() => {});
   },
 
   all: () => db.queue.orderBy('position').toArray(),
@@ -103,44 +89,63 @@ export const queueRepo = {
   },
 
   /**
-   * Add videos that aren't queued yet. Where: at the end (default), at the start, or with
-   * `next` right after the playing video (see upNextIndex).
-   * @returns {Promise<{ added:number, duplicates:number, full:boolean, next:boolean }>}
-   * next = they went in to play next (false when nothing was playing, so they went at the end)
+   * Add videos. Where:
+   *   default — at the end; a video that's already queued stays where it is (a duplicate).
+   *   `next` ("Play next", the default setting) — at the TOP: right under the playing row, or at
+   *     the very top when nothing from the queue is playing. The newest add is always the next to
+   *     play, wherever it was added from; a batch keeps its own order. A video that's already
+   *     queued moves up there instead of being doubled.
+   *   `atStart` — the very top, above the playing row too.
+   * @returns {Promise<{ added:number, moved:number, duplicates:number, full:boolean, next:boolean }>}
+   * added counts the moved ones too; next = they went to the top to play next
    */
   async addMany(videos, { atStart = false, next = false } = {}) {
+    const top = atStart || next;
     return db.transaction('rw', db.queue, async () => {
       const rows = await db.queue.orderBy('position').toArray();
-      const existing = new Set(rows.map((r) => r.videoId));
+      const byVideo = new Map(rows.map((r) => [r.videoId, r]));
+      const seen = new Set();
       let duplicates = 0;
-      const fresh = [];
+      const items = []; // in the order given: { video } new, or { row } already queued (moves up)
+      let fresh = 0;
       for (const v of videos) {
-        if (existing.has(v.id)) { duplicates += 1; continue; }
-        existing.add(v.id);
-        fresh.push(v);
+        if (seen.has(v.id)) { duplicates += 1; continue; }
+        seen.add(v.id);
+        const have = byVideo.get(v.id);
+        if (have) {
+          if (top && have.id !== playingRowId) items.push({ row: have }); else duplicates += 1;
+          continue;
+        }
+        fresh += 1;
+        items.push({ video: v });
       }
-      const room = MAX_QUEUE - rows.length;
-      const accepted = fresh.slice(0, Math.max(0, room));
-      const full = fresh.length > accepted.length;
-      if (accepted.length === 0) return { added: 0, duplicates, full, next: false };
+      // Room for new rows (moving one up needs none).
+      let room = Math.max(0, MAX_QUEUE - rows.length);
+      const kept = items.filter((it) => it.row || (room > 0 && (room -= 1, true)));
+      const accepted = kept.filter((it) => it.video).length;
+      const moved = kept.length - accepted;
+      const full = fresh > accepted;
+      if (!kept.length) return { added: 0, moved: 0, duplicates, full, next: false };
 
-      const after = next ? upNextIndex(rows) : -1;
-      if (atStart) {
-        // Shift everything down, then insert at the top in the given order.
-        await Promise.all(rows.map((r, i) => db.queue.update(r.id, { position: i + accepted.length })));
-        await db.queue.bulkAdd(accepted.map((v, i) => toRow(v, i)));
-      } else if (after >= 0) {
-        // Number every row again, with the new ones in the gap after `after`.
-        const n = accepted.length;
-        await Promise.all(rows.map((r, i) => (i > after || r.position !== i
-          ? db.queue.update(r.id, { position: i > after ? i + n : i })
-          : null)));
-        await db.queue.bulkAdd(accepted.map((v, i) => ({ ...toRow(v, after + 1 + i), upNext: true })));
-      } else {
+      if (!top) {
         const base = rows.length ? rows[rows.length - 1].position + 1 : 0;
-        await db.queue.bulkAdd(accepted.map((v, i) => toRow(v, base + i)));
+        await db.queue.bulkAdd(kept.map((it, i) => toRow(it.video, base + i)));
+        return { added: accepted, moved: 0, duplicates, full, next: false };
       }
-      return { added: accepted.length, duplicates, full, next: after >= 0 };
+
+      // Top: number every row again, with these in the gap under the playing row (or at 0).
+      const lifted = new Set(kept.filter((it) => it.row).map((it) => it.row.id));
+      const rest = rows.filter((r) => !lifted.has(r.id));
+      const at = atStart ? 0 : rest.findIndex((r) => r.id === playingRowId) + 1; // none playing → 0
+      const order = [...rest.slice(0, at), ...kept, ...rest.slice(at)];
+      const adds = [];
+      await Promise.all(order.map((it, i) => {
+        const row = it.row ?? (it.video ? null : it);
+        if (it.video) { adds.push(toRow(it.video, i)); return null; }
+        return row.position !== i ? db.queue.update(row.id, { position: i }) : null;
+      }));
+      if (adds.length) await db.queue.bulkAdd(adds);
+      return { added: kept.length, moved, duplicates, full, next: true };
     });
   },
 
@@ -163,7 +168,7 @@ export const queueRepo = {
   /** Rewrite positions 0..n-1 in the given order (n ≤ 200, simple and robust). */
   async reorder(orderedIds) {
     await db.transaction('rw', db.queue, async () => {
-      await Promise.all(orderedIds.map((id, i) => db.queue.update(id, { position: i, upNext: false })));
+      await Promise.all(orderedIds.map((id, i) => db.queue.update(id, { position: i })));
     });
   },
 

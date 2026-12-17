@@ -1,7 +1,16 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useUi } from '@/features/ui/UiProvider';
 import { SHEET } from '@/config/app';
 import { cn } from '@/lib/cn';
+
+// How far a finger on a LIST must clearly go down before it pulls the sheet instead of scrolling
+// (Android's touch slop, 8dp). A jitter of a pixel or two as the finger lands used to grab the sheet
+// and lock the list for the whole swipe — the list "didn't feel the finger" until you let go.
+// On the handle and the tabs there's nothing to scroll, so the sheet follows almost at once.
+const LIST_SLOP = 8;
+const BAR_SLOP = 2;
+// Pulled down, then back up past where it started by this much: the list gets the finger back.
+const GIVE_BACK = 12;
 
 // Touches that belong to something else: typing, sliders, the queue's reorder handles (touch-none).
 const NOT_A_SHEET_DRAG = 'input, textarea, select, [contenteditable="true"], .touch-none, [data-no-sheet-drag]';
@@ -35,10 +44,24 @@ export default function SideSheet({ hiddenOnDesktop, children }) {
 
   const isPhone = () => window.innerWidth < SHEET.breakpoint;
   const close = () => setSheetOpen(false);
+  // Live: a tablet's floating / split window can be made bigger or smaller at any time.
+  const [phone, setPhone] = useState(isPhone);
+  useEffect(() => {
+    const onResize = () => setPhone(isPhone());
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The window grew past phone size while the sheet was open: there's no sheet up there (the panel
+  // sits beside the player), so close it — which also lets go of the page and the Back entry below.
+  // Without this the page behind stayed locked (no scrolling) after making the window bigger.
+  useEffect(() => {
+    if (sheetOpen && !phone) setSheetOpen(false);
+  }, [sheetOpen, phone, setSheetOpen]);
 
   // Phones: the Back gesture / button closes the sheet instead of leaving the app.
   useEffect(() => {
-    if (!sheetOpen || !isPhone()) return undefined;
+    if (!sheetOpen || !phone) return undefined;
     let popped = false;
     const onPop = () => { popped = true; setSheetOpen(false); };
     try { history.pushState({ calmplaySheet: true }, ''); } catch { return undefined; }
@@ -47,14 +70,14 @@ export default function SideSheet({ hiddenOnDesktop, children }) {
       window.removeEventListener('popstate', onPop);
       if (!popped && history.state?.calmplaySheet) { try { history.back(); } catch { /* ignore */ } }
     };
-  }, [sheetOpen, setSheetOpen]);
+  }, [sheetOpen, phone, setSheetOpen]);
 
   // Phones: while the sheet is open the page behind it stays put — no scroll, no pull-to-refresh.
   // That's what lets the touch listeners below be passive: the browser never waits for us before
   // it scrolls a list, so a finger on the sheet never "sticks" for a moment.
   // (The page scrolls in an inner column, not <html>: every scrolling ancestor is held.)
   useEffect(() => {
-    if (!sheetOpen || !isPhone()) return undefined;
+    if (!sheetOpen || !phone) return undefined;
     const held = [document.documentElement];
     for (let n = sheetRef.current?.parentElement; n && n !== document.documentElement; n = n.parentElement) {
       const oy = getComputedStyle(n).overflowY;
@@ -63,7 +86,7 @@ export default function SideSheet({ hiddenOnDesktop, children }) {
     const before = held.map((n) => [n.style.overflow, n.style.overscrollBehaviorY]);
     held.forEach((n) => { n.style.overflow = 'hidden'; n.style.overscrollBehaviorY = 'none'; });
     return () => held.forEach((n, i) => { [n.style.overflow, n.style.overscrollBehaviorY] = before[i]; });
-  }, [sheetOpen]);
+  }, [sheetOpen, phone]);
 
   // ---- following the finger / mouse ----
   // At most one style write per frame (the newest position wins): smooth even when the phone is busy.
@@ -143,10 +166,10 @@ export default function SideSheet({ hiddenOnDesktop, children }) {
       const dy = p.clientY - t.y;
       const dx = p.clientX - t.x;
       if (!t.on) {
-        // Decided on the very first move: a list that's scrolling stays a scroll.
+        // A list that's scrolling stays a scroll; only a clear pull down at its top moves the sheet.
         if (Math.abs(dx) > Math.abs(dy)) { if (Math.abs(dx) > 4) t = null; return; } // sideways
         if (dy < 0) { t = null; return; } // scrolling the list
-        if (dy === 0) return;
+        if (dy < (t.scroller ? LIST_SLOP : BAR_SLOP)) return; // not clearly a pull yet
         if (t.scroller && (t.top > 0 || t.scroller.scrollTop > 0)) { t = null; return; } // the list scrolls back up first
         t.on = true;
         moved.current = true;
@@ -158,6 +181,13 @@ export default function SideSheet({ hiddenOnDesktop, children }) {
       t.samples.push([p.clientY, e.timeStamp]);
       if (t.samples.length > 5) t.samples.shift();
       const y = p.clientY - t.y;
+      // Changed its mind and went back up past the start: the sheet settles, the list takes over.
+      if (t.scroller && y < -GIVE_BACK) {
+        t.scroller.style.overflowY = t.overflow ?? '';
+        t = null;
+        release(0, 0);
+        return;
+      }
       follow(y >= 0 ? y : -Math.min(16, Math.sqrt(-y) * 2)); // above its spot: a little give, then firm
     };
     const onEnd = (e) => {

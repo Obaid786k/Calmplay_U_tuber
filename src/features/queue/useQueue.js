@@ -17,8 +17,9 @@ export async function shuffleQueue() {
 }
 
 /**
- * Add videos where the "Adding to the queue" setting says: right after the playing video
- * (default — "Play next") or at the end.
+ * Add videos where the "Adding to the queue" setting says: at the top, right under the playing
+ * video (default — "Play next"; one already queued moves up) or at the end. Every "Add to queue"
+ * in the app goes through here, so it's the same from everywhere.
  */
 export async function addToQueue(videos) {
   const next = (await settingsRepo.get('queueAddMode')) !== 'end';

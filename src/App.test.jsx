@@ -1595,6 +1595,15 @@ describe('notes, stats and the phone gestures', () => {
     await until(() => view() === 'recent', 'a clean tap switches to Recent');
     await key('Escape');
     await until(() => !sheet.hasAttribute('data-open'), 'closed again');
+    // a tablet's floating window made bigger while the sheet is open: the sheet closes and lets go
+    // of the page (it used to stay locked — no scrolling — after the window grew)
+    await click(host.querySelector('nav[data-bottom-nav] button[aria-label^="Queue"]'));
+    await until(() => sheet.hasAttribute('data-open'), 'the sheet open before the window grows');
+    expect(document.documentElement.style.overflow).toBe('hidden');
+    await resizeTo(1100, 800);
+    await until(() => !sheet.hasAttribute('data-open'), 'the sheet closed when the window grew');
+    expect(document.documentElement.style.overflow).toBe('');
+    await resizeTo(400, 800);
 
     // ---- phones: the mini player — swipe up = big player, swipe down = close, tap = big player
     const touch = () => host.querySelector('[data-mini-touch]');

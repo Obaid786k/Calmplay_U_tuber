@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -27,6 +27,7 @@ export default function QueueView() {
   );
 
   useResolveUnresolved(rows);
+  const fresh = useFreshRows(rows, loading);
 
   // Show the dropped order straight away; the database write lands a moment later.
   // Without this the row jumps back to its old place for a frame after every drag.
@@ -115,6 +116,7 @@ export default function QueueView() {
                     key={row.id}
                     row={row}
                     isCurrent={i === currentIndex}
+                    fresh={fresh.has(row.id)}
                     playing={status === 'playing'}
                     isNext={i === nextIndex && i !== currentIndex}
                     selection={rowSelection(sel, row.id)}
@@ -131,13 +133,47 @@ export default function QueueView() {
   );
 }
 
-function SortableRow({ row, isCurrent, playing, isNext, selection, onPlay, onRemove }) {
+/**
+ * Rows that just arrived (added from anywhere: search, suggestions, History, a link…): the list
+ * scrolls to show the first of them if it's out of sight, and they glow for a moment — so an add
+ * is always seen landing where the setting put it (the top, by default).
+ */
+function useFreshRows(rows, loading) {
+  const known = useRef(null);
+  const [fresh, setFresh] = useState(() => new Set());
+  useEffect(() => {
+    if (loading) return undefined;
+    const ids = rows.map((r) => r.id);
+    const before = known.current;
+    known.current = new Set(ids);
+    if (!before) return undefined; // first load: nothing is "new"
+    const added = ids.filter((id) => !before.has(id));
+    if (!added.length) return undefined;
+    setFresh(new Set(added));
+    const raf = requestAnimationFrame(() => {
+      const el = document.querySelector(`[data-queue-row="${added[0]}"]`);
+      const box = el?.closest('.scroll-y');
+      if (!box || !box.clientHeight) return; // the queue isn't on screen
+      const r = el.getBoundingClientRect();
+      const b = box.getBoundingClientRect();
+      const reduce = document.documentElement.dataset.motion === 'reduce' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const by = r.top < b.top ? r.top - b.top - 8 : r.bottom > b.bottom ? r.bottom - b.bottom + 8 : 0;
+      if (by) box.scrollBy({ top: by, behavior: reduce ? 'auto' : 'smooth' });
+    });
+    const t = setTimeout(() => setFresh(new Set()), 1600);
+    return () => { cancelAnimationFrame(raf); clearTimeout(t); };
+  }, [rows, loading]);
+  return fresh;
+}
+
+function SortableRow({ row, isCurrent, fresh, playing, isNext, selection, onPlay, onRemove }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: row.id, disabled: !!selection });
   const video = rowToVideo(row);
   const blocked = row.embeddable === false || row.liveStatus === 'upcoming';
   return (
     <li
       ref={setNodeRef}
+      data-queue-row={row.id}
       style={{ transform: CSS.Transform.toString(transform), transition, zIndex: isDragging ? 5 : undefined, position: 'relative' }}
       className={isDragging ? 'rounded-xl bg-surface-raised shadow-float' : ''}
     >
@@ -146,7 +182,7 @@ function SortableRow({ row, isCurrent, playing, isNext, selection, onPlay, onRem
         onPlay={blocked ? undefined : onPlay}
         dimmed={blocked}
         selection={selection}
-        className={isCurrent ? 'bg-secondary-soft/60' : ''}
+        className={[isCurrent ? 'bg-secondary-soft/60' : '', fresh ? 'row-fresh' : ''].join(' ')}
         badge={isCurrent
           ? <span className="badge badge-playing">{playing ? <BarsIcon size={11} /> : null}{playing ? 'Playing' : 'Now'}</span>
           : isNext ? <span className="badge badge-next">Next</span>
