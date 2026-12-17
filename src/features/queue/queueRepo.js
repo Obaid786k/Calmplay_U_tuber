@@ -38,13 +38,26 @@ export function rowToVideo(row) {
   };
 }
 
-// The queue row on screen as "Playing" (set by the player). "Play next" puts new rows right under it.
+// The queue row on screen as "Playing" (set by the player). It's always the top row, and "Play
+// next" puts new rows right under it.
 let playingRowId = null;
 
 export const queueRepo = {
   /** The player tells the queue which row is playing (null = none). */
   setPlaying(id) {
     playingRowId = id ?? null;
+    if (id == null) return Promise.resolve();
+    // The playing video is always the TOP row, the rest below it in the order they'll play: a row
+    // played from the middle comes up, and the rows that were above it (already played, or skipped
+    // past) go to the end — exactly where "Next" would have reached them anyway (it wraps), so the
+    // order things play in doesn't change. The playing row keeps its own position number.
+    return db.transaction('rw', db.queue, async () => {
+      const rows = await db.queue.orderBy('position').toArray();
+      const i = rows.findIndex((r) => r.id === id);
+      if (i <= 0) return;
+      const last = rows[rows.length - 1].position;
+      await Promise.all(rows.slice(0, i).map((r, k) => db.queue.update(r.id, { position: last + 1 + k })));
+    }).catch(() => {});
   },
 
   all: () => db.queue.orderBy('position').toArray(),

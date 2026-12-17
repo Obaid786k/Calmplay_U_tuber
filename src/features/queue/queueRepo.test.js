@@ -155,12 +155,14 @@ describe('play next (the top of the queue)', () => {
     expect(await titles()).toEqual(['Video x', 'Video a', 'Video b']);
   });
 
-  it('under the playing row even when it is played from the middle of the queue', async () => {
-    await queueRepo.addMany([v('a'), v('b'), v('c')]);
-    const b = (await queueRepo.all())[1];
-    queueRepo.setPlaying(b.id);
+  it('a row played from the middle comes to the top; the rows above it go to the end (same play order)', async () => {
+    await queueRepo.addMany([v('a'), v('b'), v('c'), v('d')]);
+    const c = (await queueRepo.all())[2];
+    await queueRepo.setPlaying(c.id);
+    expect(await titles()).toEqual(['Video c', 'Video d', 'Video a', 'Video b']);
     await queueRepo.addMany([v('x')], { next: true });
-    expect(await titles()).toEqual(['Video a', 'Video b', 'Video x', 'Video c']);
+    expect(await titles()).toEqual(['Video c', 'Video x', 'Video d', 'Video a', 'Video b']);
+    expect((await queueRepo.nextAfter((await queueRepo.get(c.id)).position)).title).toBe('Video x');
   });
 
   it('a video already in the queue moves up instead of being doubled; the playing one stays', async () => {

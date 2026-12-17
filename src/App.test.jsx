@@ -279,7 +279,8 @@ describe('pages, the floating mini player and the video', () => {
 });
 
 // ---------------------------------------------------------------------------------------------
-// Loop queue: played videos stay in the queue (marked "Playing"), Next moves down and wraps.
+// Loop queue: played videos stay in the queue. The playing one is always the top row ("Playing");
+// the one that just played goes to the bottom, so the list turns round like the loop does.
 // History / Recent: one row per video, the last played on top.
 // ---------------------------------------------------------------------------------------------
 describe('loop queue and history', () => {
@@ -320,12 +321,12 @@ describe('loop queue and history', () => {
     expect(rowsText[0]).toContain('Playing');
     expect(rowsText[1]).toContain('Next');
 
-    // A ends → B, B ends → C, C ends → wraps to A. The queue never changes.
-    for (const expected of [B.id, C.id, A.id]) {
+    // A ends → B, B ends → C, C ends → wraps to A. Nothing leaves the queue; the playing one is on top.
+    for (const [expected, order] of [[B.id, [B.id, C.id, A.id]], [C.id, [C.id, A.id, B.id]], [A.id, ids]]) {
       await ended();
       await until(() => lastLoaded() === expected, `${expected} to load`);
       await until(() => ctx.player.status === 'playing' && ctx.player.current?.id === expected, `${expected} to play`);
-      expect(await queueIds()).toEqual(ids);
+      await until(async () => (await queueIds()).join() === order.join(), `${expected} on top, the rest in loop order`);
     }
 
     // History / Recent: A played twice, still one row each, and A (played last) is on top.
@@ -380,7 +381,8 @@ describe('playing from the queue (loop off)', () => {
     const rowB = (await queueRepo.all())[1];
     await act(async () => { await ctx.player.playFromQueue(rowB.id); });
     await until(() => ctx.player.status === 'playing' && ctx.player.current?.id === B.id, 'B to play');
-    expect(await queueIds()).toEqual([A.id, B.id, C.id]); // B stays in place, marked Playing
+    // B comes to the top, marked Playing; A (above it) goes to the end — the play order stays B, C, A
+    await until(async () => (await queueIds()).join() === [B.id, C.id, A.id].join(), 'B on top, then C, then A');
     // the queue already says what comes next: C, not A
     await until(() => [...host.querySelectorAll('aside li')].some((li) => li.textContent.includes('Next') && li.textContent.includes('Queue C')), 'C marked Next');
     expect([...host.querySelectorAll('aside li')].find((li) => li.textContent.includes('Queue B')).textContent).toContain('Playing');
@@ -388,7 +390,7 @@ describe('playing from the queue (loop off)', () => {
     await ended();
     await until(() => lastLoaded() === C.id, 'C (the row after B) to play next');
     await until(() => ctx.player.status === 'playing' && ctx.player.current?.id === C.id, 'C to play');
-    expect(await queueIds()).toEqual([A.id, C.id]); // B has played → gone; C on
+    expect(await queueIds()).toEqual([C.id, A.id]); // B has played → gone; C on top
 
     // Reached the bottom: the row above (A) still plays afterwards — nothing is lost.
     await ended();

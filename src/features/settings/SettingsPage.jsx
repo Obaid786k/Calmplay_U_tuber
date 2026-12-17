@@ -188,7 +188,7 @@ export default function SettingsPage() {
 
           <Section id="playback" Icon={AutoplayIcon} title="Playback" description="What happens when a video ends, and around the player.">
             <Card>
-              <Row title="Adding to the queue" description={s.queueAddMode === 'end' ? 'Videos you add wait at the end of the queue.' : 'Videos you add go to the top of the queue, right under the one playing — the newest plays next. From anywhere: search, suggestions, History, links, playlists.'}>
+              <Row title="Adding to the queue" description={s.queueAddMode === 'end' ? 'Videos you add wait at the end of the queue.' : 'The playing video is always on top; videos you add go right under it, the rest move down — the newest plays next. From anywhere: search, suggestions, History, links, playlists.'}>
                 <div className="seg w-56 grid-cols-2" role="radiogroup" aria-label="Adding to the queue">
                   {[['next', 'Play next'], ['end', 'Add to end']].map(([id, label]) => (
                     <button key={id} type="button" role="radio" aria-checked={s.queueAddMode === id} aria-pressed={s.queueAddMode === id} onClick={() => set('queueAddMode')(id)}>{label}</button>
