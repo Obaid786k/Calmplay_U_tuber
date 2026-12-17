@@ -127,7 +127,7 @@ export default function NowPlaying() {
             <ChaptersButton />
             <NotesButton />
             <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-line" />
-            <button type="button" className="ib ib-ghost ib-sec" style={{ '--size': '38px' }} onClick={toggleBrowse} aria-label="Mini player" title="Mini player — browse while it plays  I"><MiniPlayerIcon size={18} /><span aria-hidden="true" className="np-label">Mini player</span></button>
+            <button type="button" className="ib ib-ghost ib-sec" style={{ '--size': '38px' }} onClick={toggleBrowse} aria-label="Mini player" title="Mini player — back to Home while it plays  I"><MiniPlayerIcon size={18} /><span aria-hidden="true" className="np-label">Mini player</span></button>
             <button type="button" className="ib ib-ghost ib-sec" style={{ '--size': '38px' }} onClick={copyLink} aria-label="Copy link" title="Copy link  Shift+C"><CopyIcon size={18} /><span aria-hidden="true" className="np-label">Copy link</span></button>
             <a className="ib ib-ghost ib-sec" style={{ '--size': '38px' }} href={ytUrl} target="_blank" rel="noopener noreferrer" aria-label="Open on YouTube" title="Open on YouTube"><ExternalIcon size={18} /><span aria-hidden="true" className="np-label">YouTube</span></a>
           </div>

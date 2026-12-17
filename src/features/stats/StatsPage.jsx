@@ -47,7 +47,7 @@ export default function StatsPage() {
   return (
     <section aria-labelledby="stats-title" className="page-in mx-auto flex w-full max-w-300 flex-col gap-5">
       <header className="page-head flex flex-wrap items-center gap-x-3 gap-y-3">
-        <button type="button" className="page-back ib ib-ghost" onClick={closePage} aria-label="Back to player" title="Back to player  Esc">
+        <button type="button" className="page-back ib ib-ghost" onClick={closePage} aria-label="Back" title="Back  Esc">
           <BackIcon size={18} />
         </button>
         <div className="min-w-0 flex-1">

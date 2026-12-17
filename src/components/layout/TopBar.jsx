@@ -47,7 +47,7 @@ const focusField = (e) => {
 
 /** Header row: brand · one box with Search | Paste link · actions. */
 export default function TopBar() {
-  const { runSearch, focusMode, toggleFocus, rightOpen, toggleRight, closePage } =
+  const { runSearch, focusMode, toggleFocus, rightOpen, toggleRight, goHome } =
     useUi();
   const addLinks = useAddLinks();
   const [autoSubmit] = useSetting("autoSubmitPaste");
@@ -142,7 +142,7 @@ export default function TopBar() {
         href="/"
         onClick={(e) => {
           e.preventDefault();
-          closePage();
+          goHome();
         }}
         className="flex shrink-0 items-center gap-2.5 text-ink no-underline hover:no-underline lg:min-w-45"
         aria-label="Calmplay home"

@@ -23,14 +23,16 @@ function softly(update) {
 const UiContext = createContext(null);
 
 /**
- * Layout state: what the main area shows (the player, or the Library / Settings / Browse / Stats page),
+ * Layout state: what the main area shows — Home (the landing feed: history, queue, playlists, Mix
+ * for you), the player (the "watch" view, opened when you play something), or the Library /
+ * Settings / Stats page —
  * which right-panel view is open, whether panels are visible, cinema mode (focusMode), the mini player,
  * the active search and the small "add to queue" popover.
  */
 export function UiProvider({ children }) {
   const { settings } = useSettings();
   const [focusMode, setFocusMode] = useState(false);
-  const [mainView, setMainViewState] = useState('player'); // player | library | settings | browse | stats
+  const [mainView, setMainViewState] = useState('home'); // home | player | library | settings | stats
   const [libraryTab, setLibraryTab] = useState('history'); // history | playlists | notes
   const [openPlaylistId, setOpenPlaylistId] = useState(null); // a playlist open in the Library
   const [saveVideos, setSaveVideos] = useState(null);       // "Save to playlist" dialog: the videos
@@ -51,25 +53,37 @@ export function UiProvider({ children }) {
 
   // Listeners called synchronously *before* the main view changes, while the DOM still shows
   // the old layout — the player dock uses this to measure its start rect for the FLIP animation.
-  const mainViewRef = useRef('player');
+  const mainViewRef = useRef('home');
   const beforeChange = useRef(new Set());
   const onBeforeMainViewChange = useCallback((fn) => {
     beforeChange.current.add(fn);
     return () => beforeChange.current.delete(fn);
   }, []);
 
-  const lastPageRef = useRef('library'); // the page under the player when it's pulled down (phones)
-  const goTo = useCallback((next) => {
+  const lastPageRef = useRef('home');   // the view under the player when it's pulled down (phones)
+  const lastBaseRef = useRef('home');   // where a page's Back returns to: Home or the player
+  // Whether a video is loaded (told by the player): the player view only exists with one.
+  const hasVideoRef = useRef(false);
+  const goTo = useCallback((target) => {
+    const next = target === 'browse' ? 'home' : target; // Browse became Home
     if (mainViewRef.current === next) return;
     beforeChange.current.forEach((fn) => fn(mainViewRef.current, next));
     mainViewRef.current = next;
     if (next !== 'player') lastPageRef.current = next;
+    if (next === 'home' || next === 'player') lastBaseRef.current = next;
     setMainViewState(next);
     if (next === 'player') setMiniHidden(false);
   }, []);
+  // The video is gone (everything reset) while the player is open: back to Home, never an empty player.
+  const reportVideo = useCallback((on) => {
+    hasVideoRef.current = !!on;
+    if (!on && mainViewRef.current === 'player') goTo('home');
+  }, [goTo]);
+  /** Home or the player — whichever you came from (Home when nothing is loaded). */
+  const base = () => (lastBaseRef.current === 'player' && hasVideoRef.current ? 'player' : 'home');
 
   /**
-   * Library (History + Playlists), Settings and Browse are pages in the main area; the video
+   * Home, Library (History + Playlists), Stats and Settings are pages in the main area; the video
    * carries on in the mini player.
    */
   const openLibrary = useCallback((tab) => {
@@ -86,11 +100,15 @@ export function UiProvider({ children }) {
     setFocusMode(false);
   }, [goTo]);
   const closePlaylist = useCallback(() => setOpenPlaylistId(null), []);
-  /** I: the video shrinks to the mini player and Browse gets the whole space — I again: back. */
+  /** I / the "Mini player" button: the video shrinks to the mini player over Home — I again: big. */
   const toggleBrowse = useCallback(() => {
     setFocusMode(false);
-    goTo(mainViewRef.current === 'browse' ? 'player' : 'browse');
+    goTo(mainViewRef.current === 'home' && hasVideoRef.current ? 'player' : 'home');
   }, [goTo]);
+  /** The player ("watch" view): when you play something, or tap / expand the mini player. */
+  const openPlayer = useCallback(() => { if (hasVideoRef.current) goTo('player'); }, [goTo]);
+  /** Home (the bottom bar / rail, the logo): the landing feed; a video carries on in the mini player. */
+  const goHome = useCallback(() => { setFocusMode(false); goTo('home'); }, [goTo]);
   /** Chapters or Notes on top of the side panel (the panel opens if hidden — a sheet on phones). */
   const toggleTop = useCallback((which, open) => {
     const isOpen = sideTopRef.current === which;
@@ -108,7 +126,11 @@ export function UiProvider({ children }) {
   const closeSave = useCallback(() => setSaveVideos(null), []);
   const openSettings = useCallback(() => { goTo('settings'); setFocusMode(false); }, [goTo]);
   const openStats = useCallback(() => { goTo('stats'); setFocusMode(false); }, [goTo]);
-  const closePage = useCallback(() => goTo('player'), [goTo]);
+  /** Back / Esc from a page: to Home or the player, whichever it was opened from. On Home: the player. */
+  const closePage = useCallback(() => {
+    if (mainViewRef.current === 'home') { if (hasVideoRef.current) goTo('player'); return; }
+    goTo(base());
+  }, [goTo]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Phones, pulling the big player down: it becomes the mini player over the last page (Library at first). */
   const minimizePlayer = useCallback(() => { setFocusMode(false); goTo(lastPageRef.current); }, [goTo]);
 
@@ -129,6 +151,7 @@ export function UiProvider({ children }) {
   /** Cinema mode on / off (T, the buttons, Esc). Leaving it cross-fades. */
   const setCinema = useCallback((on) => {
     if (!on) { if (focusRef.current) softly(() => setFocusMode(false)); return; }
+    if (!hasVideoRef.current) return; // nothing to watch yet
     goTo('player'); // cinema mode is about the player
     setFocusMode(true);
   }, [goTo]);
@@ -136,7 +159,8 @@ export function UiProvider({ children }) {
 
   const runSearch = useCallback((q) => {
     setSearchQuery(q);
-    goTo('player'); // results play in the player, so show it
+    // Results show in the side panel: from a page, back to Home (or the player if one is on).
+    if (mainViewRef.current !== 'home' && mainViewRef.current !== 'player') goTo(base());
     setView('search');
   }, [goTo, setView]);
 
@@ -145,6 +169,7 @@ export function UiProvider({ children }) {
 
   const value = useMemo(() => ({
     mainView, openHistory, openSettings, openStats, closePage, minimizePlayer, onBeforeMainViewChange,
+    openPlayer, goHome, reportVideo,
     libraryTab, setLibraryTab, openLibrary, openPlaylistId, openPlaylist, closePlaylist, toggleBrowse,
     saveVideos, openSave, closeSave, sideTop, chaptersOpen: sideTop === 'chapters', notesOpen: sideTop === 'notes', toggleChapters, toggleNotes,
     sheetOpen, setSheetOpen,
@@ -155,10 +180,16 @@ export function UiProvider({ children }) {
     addOpen, setAddOpen,
     shortcutsOpen, setShortcutsOpen,
   }), [mainView, openHistory, openSettings, openStats, closePage, minimizePlayer, onBeforeMainViewChange,
+    openPlayer, goHome, reportVideo,
     libraryTab, openLibrary, openPlaylistId, openPlaylist, closePlaylist, toggleBrowse, saveVideos, openSave, closeSave, sideTop, toggleChapters, toggleNotes, sheetOpen, miniHidden, hideMini, showMini,
     panelView, setView, rightOpen, toggleRight, focusMode, setCinema, toggleFocus, searchQuery, runSearch, addOpen, shortcutsOpen]);
 
   return <UiContext.Provider value={value}>{children}</UiContext.Provider>;
+}
+
+/** The same, or null outside a <UiProvider> (the player works on its own in tests). */
+export function useUiMaybe() {
+  return useContext(UiContext);
 }
 
 export function useUi() {

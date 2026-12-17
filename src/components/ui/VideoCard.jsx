@@ -2,7 +2,7 @@ import Thumbnail from '@/components/ui/Thumbnail';
 import { BarsIcon } from '@/components/icons';
 
 /**
- * A video as a grid card (Browse, suggestions): thumbnail, two-line title, channel and a small
+ * A video as a grid card (Home, suggestions): thumbnail, two-line title, channel and a small
  * line under it. The thumbnail and the title both play; `actions` sit at the top right of the text.
  */
 export default function VideoCard({ video, onPlay, playLabel = 'Play now', meta, isCurrent, playing, actions }) {

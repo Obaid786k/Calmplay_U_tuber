@@ -7,6 +7,7 @@ import SideSheet from '@/components/layout/SideSheet';
 import PlayerDock from '@/features/player/PlayerDock';
 import NowPlaying from '@/features/player/NowPlaying';
 import Suggestions from '@/features/player/Suggestions';
+import HomePage from '@/features/home/HomePage'; // the landing view: not lazy, it's the first thing you see
 import { CinemaBackdrop, CinemaTopBar } from '@/features/player/Cinema';
 import OfflineBanner from '@/features/pwa/OfflineBanner';
 import UpdatePrompt from '@/features/pwa/UpdatePrompt';
@@ -23,7 +24,6 @@ import { cn } from '@/lib/cn';
 import { usePhone } from '@/lib/useMedia';
 
 const LibraryPage = lazy(() => import('@/features/library/LibraryPage'));
-const BrowsePage = lazy(() => import('@/features/browse/BrowsePage'));
 const SaveToPlaylistDialog = lazy(() => import('@/features/playlists/SaveToPlaylistDialog'));
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'));
 const StatsPage = lazy(() => import('@/features/stats/StatsPage'));
@@ -96,10 +96,10 @@ export default function App() {
               <NowPlaying />
               <Suggestions />
             </div>
+            {mainView === 'home' ? <HomePage /> : null}
             {pageOpen ? (
               <Suspense fallback={<RowSkeletons count={8} />}>
                 {mainView === 'library' ? <LibraryPage /> : null}
-                {mainView === 'browse' ? <BrowsePage /> : null}
                 {mainView === 'settings' ? <SettingsPage /> : null}
                 {mainView === 'stats' ? <StatsPage /> : null}
               </Suspense>

@@ -1,36 +1,37 @@
-import { useEffect, useRef, useState, useTransition } from 'react';
+import { useEffect, useRef } from 'react';
 import { usePlayer } from '@/features/player/PlayerProvider';
 import { useSetting } from '@/features/settings/settingsRepo';
 import { useUi } from '@/features/ui/UiProvider';
 import { useQueue } from '@/features/queue/useQueue';
-import { useMix } from '@/features/mix/useMix';
+import { useHistory } from '@/features/history/useHistory';
+import { useEndlessMix, MixCards, MixEmpty, MIN_MIX } from '@/features/mix/MixFeed';
 import { usePlaylistActions } from '@/features/playlists/usePlaylists';
-import VideoCard from '@/components/ui/VideoCard';
-import { ChevronDownIcon, SparkIcon, PlayIcon, RefreshIcon, PlusIcon, BookmarkIcon } from '@/components/icons';
+import { ChevronDownIcon, SparkIcon, PlayIcon, RefreshIcon } from '@/components/icons';
 
-const MIN_MIX = 3; // fewer than this: not worth a section yet
-const PAGE = 12;   // cards per page: the next page loads as you scroll near the end
+const PAGE = 12; // cards per page: the next page loads as you scroll near the end
 
 /**
  * "Mix for you", under the now-playing block, same width as the player — suggestions made on
  * this device from your history and playlists (features/mix). Folded by default: only a slim
  * bar shows and the player keeps the space. Scroll / swipe down past the player (or click the
  * bar) and it opens; the player eases a little smaller (index.css reads data-suggestions) so the
- * first row of cards shows; the rest scrolls inside <main>.
+ * first row of cards shows; the rest scrolls inside <main>, endlessly (MixFeed). Nothing to suggest
+ * yet: one calm line says why, instead of an empty space.
  */
 export default function Suggestions() {
   const { current, playNow } = usePlayer();
   const { mainView, focusMode, openSave } = useUi();
   const [openSetting, setOpen] = useSetting('showSuggestions');
   const { add } = useQueue();
+  const { rows: history } = useHistory();
   const { playVideos } = usePlaylistActions();
-  const [pages, setPages] = useState(1);
-  const { mix, refresh, hasMore, round } = useMix(PAGE, { pages });
-  const [, startTransition] = useTransition();
   const ref = useRef(null);
-  const moreRef = useRef(null);
-  const open = !!openSetting || !current; // nothing playing: the mix is the best place to start
-  const visible = mainView === 'player' && !focusMode && mix && mix.length >= MIN_MIX;
+  const open = !!openSetting || !current;
+  const shown = mainView === 'player' && !focusMode;
+  const feed = useEndlessMix(PAGE, shown && open);
+  const { mix, refresh } = feed;
+  const enough = !!mix && mix.length >= MIN_MIX;
+  const visible = shown && enough;
 
   // "Swipe below to see suggestions": a scroll / swipe down while the bar is on screen opens it.
   useEffect(() => {
@@ -56,23 +57,15 @@ export default function Suggestions() {
     };
   }, [visible, open, setOpen]);
 
-  // "New mix" starts again from the first page.
-  useEffect(() => { setPages(1); }, [round]);
-
-  // Endless list: placeholder cards sit at the end while there's more; when they come within
-  // ~600px of the screen the next page renders in their place (in a transition, so scrolling
-  // never waits for it). Pictures load lazily as they come close and fade in when ready.
-  useEffect(() => {
-    const el = moreRef.current;
-    if (!visible || !open || !hasMore || !el || !('IntersectionObserver' in window)) return undefined;
-    const io = new IntersectionObserver(([e]) => {
-      if (e.isIntersecting) startTransition(() => setPages((p) => p + 1));
-    }, { rootMargin: '0px 0px 600px 0px' });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [visible, open, hasMore, pages]);
-
-  if (!visible) return null;
+  if (!shown || !mix) return null;
+  // Nothing (or too little) to suggest: say so quietly, under the player.
+  if (!enough) {
+    return (
+      <section aria-label="Mix for you" className="player-fit player-fit-anim">
+        <MixEmpty hasHistory={history.length > 0} compact />
+      </section>
+    );
+  }
   const videos = mix.map((m) => m.video);
 
   return (
@@ -104,49 +97,9 @@ export default function Suggestions() {
               ) : null}
             </div>
           </div>
-          <div id="mix-list" className="grid grid-cols-2 gap-x-2 gap-y-4 @2xl/stage:grid-cols-3 @5xl/stage:grid-cols-4">
-            {mix.map(({ video, reason }) => (
-              <VideoCard
-                key={video.id}
-                video={video}
-                onPlay={() => playNow(video)}
-                meta={reason}
-                actions={(
-                  <>
-                    <button type="button" className="ib ib-ghost ib-sec" style={{ '--size': '30px' }} onClick={() => openSave([video])} aria-label={`Save to playlist: ${video.title}`} title="Save to playlist"><BookmarkIcon size={15} /></button>
-                    <button type="button" className="ib ib-ghost ib-sec" style={{ '--size': '30px' }} onClick={() => add([video])} aria-label={`Add to queue: ${video.title}`} title="Add to queue"><PlusIcon size={15} strokeWidth={2} /></button>
-                  </>
-                )}
-              />
-            ))}
-            {hasMore ? (
-              <>
-                <MixCardSkeleton ref={moreRef} />
-                <MixCardSkeleton />
-                <MixCardSkeleton className="hidden @2xl/stage:flex" />
-                <MixCardSkeleton className="hidden @5xl/stage:flex" />
-              </>
-            ) : null}
-          </div>
-          {!hasMore && mix.length > PAGE ? (
-            <div className="flex items-center justify-center gap-2 py-2 text-xs text-ink-muted">
-              <span>That's everything from your history for now</span>
-              <button type="button" className="btn btn-ghost h-8 px-2.5 text-xs" onClick={refresh}><RefreshIcon size={14} />New mix</button>
-            </div>
-          ) : null}
+          <MixCards feed={feed} onPlay={playNow} onSave={(v) => openSave([v])} onAdd={(v) => add([v])} />
         </>
       )}
     </section>
-  );
-}
-
-/** A card-shaped placeholder at the end of the mix while more is on its way. */
-function MixCardSkeleton({ ref, className = 'flex' }) {
-  return (
-    <div ref={ref} aria-hidden="true" data-mix-more className={`${className} flex-col gap-2 p-1.5`}>
-      <span className="skeleton aspect-video w-full rounded-[9px]" />
-      <span className="skeleton h-3 w-4/5" />
-      <span className="skeleton h-2.5 w-1/2" />
-    </div>
   );
 }

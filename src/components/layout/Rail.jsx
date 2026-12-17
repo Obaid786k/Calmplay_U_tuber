@@ -19,18 +19,20 @@ function initials(name) {
 }
 
 /**
- * Shared by the rail, the phone bar and the profile avatar. Library and Settings are pages in
- * the main area (the video keeps playing in the mini player); Home goes back to the player.
+ * Shared by the rail, the phone bar and the profile avatar. Home (history, queue, playlists, Mix
+ * for you), Library, Stats and Settings fill the main area; a video keeps playing in the mini
+ * player, and the player itself opens when you play something.
  */
 function useNav() {
-  const { mainView, openLibrary, openSettings, openStats, closePage } = useUi();
-  const ACTIVE = { home: 'player', library: 'library', stats: 'stats', settings: 'settings' };
-  const isActive = (id) => mainView === ACTIVE[id];
+  const { mainView, openLibrary, openSettings, openStats, goHome } = useUi();
+  // Home is the landing feed; the player ("watch" view) sits under it, like YouTube's.
+  const ACTIVE = { home: ['home', 'player'], library: ['library'], stats: ['stats'], settings: ['settings'] };
+  const isActive = (id) => ACTIVE[id].includes(mainView);
   const go = (id) => {
     if (id === 'library') openLibrary();
     else if (id === 'settings') openSettings();
     else if (id === 'stats') openStats();
-    else closePage();
+    else goHome();
   };
   return { isActive, go };
 }

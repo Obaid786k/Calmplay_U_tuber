@@ -26,7 +26,7 @@ export const SHORTCUTS = [
   ['C', 'Captions on / off'],
   ['Shift + C', 'Copy link'],
   ['T', 'Cinema mode (from full screen too)'],
-  ['I', 'Mini player + Browse (I again: big player)'],
+  ['I', 'Mini player + Home (I again: big player)'],
   ['O', 'Chapters on / off'],
   ['Shift + S', 'Save to playlist'],
   ['/', 'Search'],
@@ -106,7 +106,7 @@ export function useShortcuts() {
     //   · a queue row being moved WITH THE KEYBOARD right now (picked up with Enter);
     //   · Space on a control reached with Tab (press a button / switch from the keyboard);
     //   · arrows in a control that uses them (theme picker, tabs, menus…);
-    //   · ↑ / ↓ on the Library, Browse and Settings pages: they scroll the page (unless the focus is
+    //   · ↑ / ↓ on Home and the Library, Stats and Settings pages: they scroll the page (unless the focus is
     //     on the mini player).
     const playerKeysAllowed = (e) => !(
       e.ctrlKey || e.metaKey || e.altKey || typingIn(e.target) || dialogOpen()

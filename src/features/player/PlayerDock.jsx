@@ -111,7 +111,7 @@ function fadeTargets(dock) {
 /** @param {{ onMiniRect?: (rect: {left:number,top:number,width:number,height:number}|null) => void }} props */
 export default function PlayerDock({ onMiniRect }) {
   const { current, status, stageRef, pause, toggleFullscreen } = usePlayer();
-  const { mainView, miniHidden, showMini, hideMini, closePage, minimizePlayer, focusMode, onBeforeMainViewChange } = useUi();
+  const { mainView, miniHidden, showMini, hideMini, openPlayer: closePage, minimizePlayer, focusMode, onBeforeMainViewChange } = useUi();
 
   const loaded = !!current && status !== 'idle' && status !== 'error';
   const mode = mainView === 'player' ? 'big' : loaded && !miniHidden ? 'mini' : 'parked';
@@ -456,7 +456,7 @@ export default function PlayerDock({ onMiniRect }) {
  */
 function MiniBar({ dragging, phone, ...pointer }) {
   const { current, status, togglePlay, pause } = usePlayer();
-  const { closePage, hideMini } = useUi();
+  const { openPlayer: closePage, hideMini } = useUi();
   const playing = isPlayingStatus(status);
   const title = current?.unresolved ? 'YouTube video' : current?.title ?? '';
 
@@ -473,7 +473,7 @@ function MiniBar({ dragging, phone, ...pointer }) {
       <button type="button" className="ib ib-ghost ib-sm" onClick={togglePlay} aria-label={playing ? 'Pause' : 'Play'} title={`${playing ? 'Pause' : 'Play'}  K`}>
         {playing ? <PauseIcon size={15} /> : <PlayIcon size={15} />}
       </button>
-      <button type="button" className="ib ib-ghost ib-sm" onClick={closePage} aria-label="Expand player" title="Back to player  Esc">
+      <button type="button" className="ib ib-ghost ib-sm" onClick={closePage} aria-label="Expand player" title="Open the player">
         <FocusIcon size={15} />
       </button>
       <button type="button" className="ib ib-ghost ib-sm" onClick={close} aria-label="Close mini player" title="Close">
@@ -490,7 +490,7 @@ function MiniBar({ dragging, phone, ...pointer }) {
  */
 function MiniDock(pointer) {
   const { current, status, togglePlay, pause } = usePlayer();
-  const { closePage, hideMini } = useUi();
+  const { openPlayer: closePage, hideMini } = useUi();
   const playing = isPlayingStatus(status);
   const title = current?.unresolved ? 'YouTube video' : current?.title ?? '';
   const channel = current?.unresolved ? '' : current?.channelTitle ?? '';

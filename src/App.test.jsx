@@ -509,6 +509,72 @@ describe('playing directly from Recent / History / search', () => {
   });
 });
 
+describe('Home: the landing page, and the player opens when you play', () => {
+  it('opens on Home (no empty player), plays into the player, and says so calmly when there is no mix', async () => {
+    const { historyRepo } = await import('@/features/history/historyRepo');
+    await db.open();
+    await Promise.all([db.queue.clear(), db.history.clear(), db.settings.clear()]);
+    await resizeTo(1024, 768);
+    const H = { ...VIDEO, id: 'homevideo1h', title: 'Home history video' };
+    await historyRepo.upsert(H);
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <UiProvider><PlayerProvider><App /><Probe /></PlayerProvider></UiProvider>
+        </QueryClientProvider>,
+      );
+    });
+    const slot = () => host.querySelector('[data-player-slot]');
+    const navButton = (label) => [...host.querySelector('nav[aria-label="Main"]').querySelectorAll('button')].find((b) => b.textContent === label);
+
+    // Landing: Home with your history — no player box until something plays.
+    await until(() => host.querySelector('#home-title'), 'the Home page');
+    expect(ctx.ui.mainView).toBe('home');
+    expect(slot().dataset.mode).toBe('parked');
+    expect(navButton('Home').getAttribute('aria-current')).toBe('true');
+    await until(() => host.querySelector('section[aria-label="Jump back in"]')?.textContent.includes(H.title), 'history cards');
+    // One video is not enough for a mix: a calm note instead of an empty shelf.
+    await until(() => host.querySelector('section[aria-label="Mix for you"] [data-mix-empty]'), 'the "No suggestions yet" note');
+    expect(host.querySelector('[data-mix-empty]').textContent).toContain('No suggestions yet');
+    // Nothing loaded: I, Esc and cinema mode (T) never open an empty player.
+    await press('i');
+    await press('Escape');
+    await press('t');
+    await flush();
+    expect(ctx.ui.mainView).toBe('home');
+    expect(ctx.ui.focusMode).toBe(false);
+
+    // Play from a card → the player opens, big.
+    await act(async () => { host.querySelector('section[aria-label="Jump back in"] button[title="Home history video"]').click(); });
+    await until(() => ctx.player.status === 'playing' && ctx.player.current?.id === H.id, 'the history video to play');
+    expect(ctx.ui.mainView).toBe('player');
+    expect(slot().dataset.mode).toBe('big');
+    // Under the player: the same calm note, in one line.
+    await until(() => host.querySelector('[data-mix-empty].mix-empty-compact'), 'the short note under the player');
+
+    // Home (rail) → the feed again; the video carries on in the mini player.
+    await act(async () => { navButton('Home').click(); });
+    await until(() => ctx.ui.mainView === 'home' && slot().dataset.mode === 'mini', 'Home with the mini player');
+    expect(ctx.player.status).toBe('playing');
+    expect(host.querySelector('#home-title')).not.toBe(null);
+    // Expanding the mini player opens the player again.
+    await act(async () => { ctx.ui.openPlayer(); });
+    await until(() => slot().dataset.mode === 'big', 'big again');
+
+    // Everything reset while the player is open: back to Home, never an empty player.
+    await act(async () => { ctx.player.reset(); });
+    await until(() => ctx.ui.mainView === 'home', 'back to Home');
+    expect(slot().dataset.mode).toBe('parked');
+
+    await act(async () => { root.unmount(); });
+    host.remove();
+  });
+});
+
 // ---------------------------------------------------------------------------------------------
 // Keyboard: Space (anywhere but text boxes), 0–9 jump, Shift + arrows speed, F full screen, T focus.
 // ---------------------------------------------------------------------------------------------
@@ -1317,9 +1383,9 @@ describe('playlists, the Library, multi-select and the mini player (I)', () => {
     // (History lists the newest first, so C was saved before B.)
     await until(async () => (await queueRepo.all()).map((r) => r.videoId).join() === [A.id, C.id, B.id].join(), 'C, B queued after A');
 
-    // ---- I: the player goes mini and Browse takes the space; I again: big.
+    // ---- I: the player goes mini and Home takes the space; I again: big.
     await key('i');
-    await until(() => host.querySelector('#browse-title'), 'the Browse page');
+    await until(() => host.querySelector('#home-title'), 'the Home page');
     expect(host.querySelector('[data-player-slot]').dataset.mode).toBe('mini');
     await until(() => host.querySelector('section[aria-label="Up next in your queue"]')?.textContent.includes('List B'), 'Up next cards');
     await until(() => host.querySelector('section[aria-label="Your playlists"]')?.textContent.includes('Evening mix'), 'playlist cards');

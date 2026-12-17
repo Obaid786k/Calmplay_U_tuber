@@ -1003,3 +1003,35 @@ html[data-ptr="off"] .scroll-y { overscroll-behavior-y: contain; }
 .thumb-img { opacity: 0; transition: opacity var(--dur-med) var(--ease-standard); }
 .thumb-img[data-loaded] { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .thumb-img { transition: none; } }
+
+/* Home and "Mix for you" with nothing to suggest yet (MixEmpty in features/mix/MixFeed.jsx): a calm
+   note where the cards would be — what the mix is made from and how to fill it — never a blank
+   shelf. `compact`: one quiet line under the player. Home's first visit: a welcome card. */
+.mix-empty {
+  display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border-radius: 16px;
+  border: 1px dashed var(--line-strong); background: color-mix(in oklab, var(--panel) 60%, transparent);
+  animation: mix-empty-in var(--dur-long) var(--ease-enter) both;
+}
+.mix-empty-icon {
+  flex: 0 0 36px; height: 36px; border-radius: 999px; display: flex; align-items: center; justify-content: center;
+  background: var(--primary-soft); color: var(--primary-soft-ink);
+}
+.mix-empty-compact {
+  align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px;
+  font-size: 12.5px; line-height: 18px; color: var(--ink-muted);
+}
+.mix-empty-compact > svg { flex: none; color: var(--primary-soft-ink); }
+@keyframes mix-empty-in { from { opacity: 0; transform: translateY(4px); } }
+.home-welcome {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 18px; border-radius: 20px;
+  background: color-mix(in oklab, var(--primary-soft) 45%, var(--panel));
+  border: 1px solid color-mix(in oklab, var(--primary) 18%, transparent);
+  animation: mix-empty-in var(--dur-long) var(--ease-enter) both;
+}
+.home-welcome-icon {
+  flex: 0 0 44px; height: 44px; border-radius: 999px; display: flex; align-items: center; justify-content: center;
+  background: var(--primary); color: var(--on-primary);
+}
+@media (max-width: 639.98px) { .home-welcome > .btn { width: 100%; justify-content: center; min-height: 40px; } }
+@media (prefers-reduced-motion: reduce) { .mix-empty, .home-welcome { animation: none; } }
+html[data-motion="reduce"] .mix-empty, html[data-motion="reduce"] .home-welcome { animation: none; }

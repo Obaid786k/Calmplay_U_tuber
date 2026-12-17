@@ -14,6 +14,7 @@ import { notify } from '@/lib/notify';
 import { flashOsd } from '@/features/player/osd';
 import { looksLikeLink, watchUrl } from '@/lib/youtubeUrl';
 import { SHARED_TEXT } from '@/features/ui/shareTarget';
+import { useUiMaybe } from '@/features/ui/UiProvider';
 
 const PlayerContext = createContext(null);
 
@@ -52,6 +53,15 @@ export function PlayerProvider({ children }) {
   const [error, setError] = useState(null);           // { code, ...describePlayerError }
   const [note, setNote] = useState(null);             // calm inline note under the player
   const [pendingAdvance, setPendingAdvance] = useState(false);
+
+  // The player view opens when YOU play something (a card, the queue, search, a link) — not for
+  // the next video in the queue, an earbud press, or continuing on reload (those stay where you are:
+  // Home / a page, with the mini player).
+  const ui = useUiMaybe();
+  const uiRef = useRef(ui);
+  uiRef.current = ui;
+  const openPlayer = () => { uiRef.current?.reportVideo(true); uiRef.current?.openPlayer(); };
+  useEffect(() => { uiRef.current?.reportVideo(!!current); }, [current]);
 
   const hostRef = useRef(null);        // DOM node the iframe replaces
   const stageRef = useRef(null);       // wrapper we watch for visibility
@@ -203,7 +213,7 @@ export function PlayerProvider({ children }) {
   }, []);
 
   // ---------- start a video ----------
-  const start = useCallback((video, { mode = 'play', auto = false, back = false, queueRow = null, retry = false, quiet = false } = {}) => {
+  const start = useCallback((video, { mode = 'play', auto = false, back = false, queueRow = null, retry = false, quiet = false, open = false } = {}) => {
     tokenRef.current += 1;
     const token = tokenRef.current;
     if (retryRef.current.videoId !== video.id) retryRef.current = { videoId: video.id, count: 0, played: false };
@@ -221,6 +231,7 @@ export function PlayerProvider({ children }) {
     }
     currentRef.current = video;
     setCurrent(video);
+    if (open) openPlayer();
     setErr(null);
     setNote(null);
     setPendingAdvance(false);
@@ -252,13 +263,14 @@ export function PlayerProvider({ children }) {
     if (currentRef.current?.id === video.id && statusRef.current !== 'error') {
       wantPlayingRef.current = true;
       try { ytRef.current?.playVideo?.(); } catch { /* not ready */ }
+      openPlayer();
       return;
     }
     const cur = queueRowRef.current;
     // Loop off: the video it replaces has been played, so it leaves the queue.
     if (cur && !settingsRef.current.loopQueue) await queueRepo.remove(cur.id);
     const row = await queueRepo.putOnTop(video);
-    start(video, { mode: 'play', queueRow: row });
+    start(video, { mode: 'play', queueRow: row, open: true });
   }, [start]);
 
   /** Take the next playable queue item. `auto` = scripted (end of video / skip). */
@@ -333,6 +345,7 @@ export function PlayerProvider({ children }) {
     if (cur?.id === row.id && !errorRef.current) {
       wantPlayingRef.current = true;
       try { ytRef.current?.playVideo?.(); } catch { /* not ready */ }
+      openPlayer();
       return;
     }
     if (cur && !s.loopQueue) {
@@ -343,7 +356,7 @@ export function PlayerProvider({ children }) {
       const finished = currentRef.current;
       if (finished && !errorRef.current?.skip) await queueRepo.pushToEnd(finished);
     }
-    start(rowToVideo(row), { mode: 'play', queueRow: { id: row.id, position: row.position } });
+    start(rowToVideo(row), { mode: 'play', queueRow: { id: row.id, position: row.position }, open: true });
   }, [start]);
 
   const playPrevious = useCallback(async () => {
