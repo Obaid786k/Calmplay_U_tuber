@@ -386,8 +386,9 @@ kbd {
 .player-grip:active > span { width: 56px; background: var(--ink-muted); }
 /* Touch screens in full screen: a strip along the top edge — swipe down to leave (PlayerStage). */
 /* Touch screens: catches a swipe on the video once YouTube's controls have hidden (PlayerStage). */
-.video-swipe { position: absolute; inset: 0; z-index: 2; touch-action: none; -webkit-tap-highlight-color: transparent; }
-.fs-grip { position: absolute; left: 0; right: 0; top: 0; height: 44px; z-index: 3; display: flex; justify-content: center; padding-top: 6px; touch-action: none; }
+/* Not over the top 52px: YouTube's own ⚙ / CC / mute row — a tap there is always YouTube's. */
+.video-swipe { position: absolute; inset: 52px 0 0; z-index: 2; touch-action: none; -webkit-tap-highlight-color: transparent; }
+.fs-grip { position: absolute; left: 50%; top: 0; width: 120px; margin-left: -60px; height: 40px; z-index: 3; display: flex; justify-content: center; padding-top: 6px; touch-action: none; }
 .fs-grip > span { width: 36px; height: 4px; border-radius: 4px; background: rgb(255 255 255 / .35); }
 .fs-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; pointer-events: none; z-index: 2; background: rgba(255, 255, 255, .12); }
 .fs-progress-fill { height: 100%; width: 100%; transform-origin: left center; background: rgba(255, 255, 255, .55); transition: transform .5s linear; }
@@ -599,6 +600,8 @@ html[data-cinema] .chrome-fade { transition: opacity .6s var(--cine-ease), trans
    The player, the now-playing block, its cards, Trending and Suggestions all use .player-fit,
    so their left and right edges line up. The mini player never has this class.
    Unlayered on purpose: it must win over the line-clamp utility on the title. */
+/* A clamped title breaks anywhere rather than run out of its box (one very long word, a link). */
+.line-clamp-2 { overflow-wrap: anywhere; }
 .player-fit { width: min(100%, 1920px); max-width: 100%; margin-inline: auto; }
 .player-fit-anim { transition: width .26s cubic-bezier(.2, .8, .2, 1), min-width .26s cubic-bezier(.2, .8, .2, 1); }
 main { --np-desc: 0px; --np-card: 0px; --np-sugg: 36px; }
@@ -725,10 +728,14 @@ main:has([data-suggestions="open"]) { --np-sugg: 140px; }
 .viz-table td { padding: 7px 8px; border-bottom: 1px solid var(--line); color: var(--ink-2); }
 .viz-table th:last-child, .viz-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 
-/* ---------- Phones: the side panel as a bottom sheet; Queue in the bottom bar ---------- */
+/* ---------- Phones and tablets (SHEET.breakpoint): the side panel as a bottom sheet ---------- */
 .nav-count { position: absolute; top: -3px; left: calc(50% + 4px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--primary); color: var(--on-primary); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
 .sheet-scrim, .sheet-grab { display: none; }
-@media (max-width: 767.98px) {
+/* Beside the player: the floating mini player sits over the panel's bottom corner, so its lists end
+   above it (--mini-clear, App.jsx) — the last rows can always be scrolled clear of it. */
+@media (min-width: 64rem) { .side-sheet > aside { padding-bottom: max(16px, var(--mini-clear, 0px)); } }
+@media (min-width: 48rem) { main:not([data-focus]) { padding-bottom: max(24px, var(--mini-clear-page, 0px)); } }
+@media (max-width: 1023.98px) {
   .sheet-scrim { display: block; position: fixed; inset: 0; z-index: 44; background: rgb(0 0 0 / .32); opacity: 0; pointer-events: none; touch-action: none; transition: opacity 250ms var(--ease-exit); }
   .sheet-scrim[data-open] { opacity: 1; pointer-events: auto; }
   .side-sheet {
@@ -751,7 +758,7 @@ main:has([data-suggestions="open"]) { --np-sugg: 140px; }
   .sheet-grab { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 100%; height: 32px; padding: 0; border: 0; background: var(--panel); cursor: grab; touch-action: none; }
   .sheet-grab > span { width: 32px; height: 4px; border-radius: 2px; background: color-mix(in oklab, var(--ink-muted) 45%, transparent); transition: width var(--dur-short) var(--ease-standard); }
   .sheet-grab:active > span, .side-sheet[data-dragging] .sheet-grab > span { width: 48px; background: var(--ink-muted); }
-  /* Wider phones / small tablets: Material's 640px-wide sheet, centred. */
+  /* Wider phones and tablets: Material's 640px-wide sheet, centred. */
   @media (min-width: 600px) { .side-sheet { width: min(640px, 100%); margin-inline: auto; } }
 }
 
@@ -768,8 +775,17 @@ main:has([data-suggestions="open"]) { --np-sugg: 140px; }
 
 /* ---------- Touch screens: small controls get a finger-sized hit area (same look) ---------- */
 @media (pointer: coarse) {
-  .reorder-handle { position: relative; }
-  .reorder-handle::after { content: ''; position: absolute; inset: -6px -8px; }
+  .reorder-handle { position: relative; min-width: 28px; min-height: 44px; }
+  .reorder-handle::after { content: ''; position: absolute; inset: 0 -4px; }
+  /* Small text controls: the same look, a finger-sized area around it. */
+  .note-time, .chapter-chip, a[aria-label="Calmplay home"] { position: relative; }
+  :is(.note-time, .chapter-chip, a[aria-label="Calmplay home"])::after { content: ''; position: absolute; }
+  .note-time::after { inset: -12px -8px; }
+  .chapter-chip::after { inset: -10px 0; }
+  a[aria-label="Calmplay home"]::after { inset: -5px; }
+  .note-stamp, .note-topic-input { height: 40px; border-radius: 10px; }
+  .mix-bar, .nav-item { min-height: 44px; }
+  .cp-menu-item { min-height: 44px; }
 }
 
 /* =====================================================================================
@@ -800,8 +816,9 @@ main:has([data-suggestions="open"]) { --np-sugg: 140px; }
 /* In the components layer, so a utility (absolute, h-8 …) on one button still wins. */
 @layer components {
   @media (pointer: coarse) {
-    /* Icon buttons: a 44px finger target around any visible size (same look). */
-    .ib { position: relative; }
+    /* Icon buttons: at least 40px, with a 44px finger target around that; text buttons 40px. */
+    .ib { position: relative; width: max(var(--size), 40px); height: max(var(--size), 40px); }
+    .btn { min-height: 40px; }
     .ib::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
     .seg > button { height: 40px; }
   }
@@ -865,8 +882,8 @@ main:has([data-suggestions="open"]) { --np-sugg: 140px; }
 body:has([data-player-slot][data-dock][data-mode="mini"]) main { padding-bottom: 88px; }
 
 /* =====================================================================================
-   Phones, part 2: dialogs and menus as bottom sheets, Now Playing's tools as chips,
-   page headers like an app's, finger-sized cinema ✕.
+   Phones, part 2: dialogs and menus as bottom sheets, Now Playing's buttons as a grid
+   (tablets too), page headers like an app's, finger-sized cinema ✕.
    ===================================================================================== */
 .np-label, .cp-menu-grab, .cp-dialog-grab { display: none; }
 @keyframes cp-sheet-in { from { transform: translateY(100%); } }
@@ -901,27 +918,80 @@ body:has([data-player-slot][data-dock][data-mode="mini"]) main { padding-bottom:
   .cp-menu-grab > span { width: 32px; height: 4px; border-radius: 2px; background: color-mix(in oklab, var(--ink-muted) 45%, transparent); }
   .cp-menu-title { padding: 2px 16px 8px; font-size: 14px; }
   .cp-menu-item { min-height: 48px; padding: 0 16px; font-size: 15px; border-radius: 12px; }
+}
 
-  /* ---- Now Playing: ⏮ ▶ ⏭ (44px) and Save on one row; the tools below as labelled chips
-     that scroll sideways, edge to edge (YouTube's action row). ---- */
-  .np-actions { width: 100%; gap: 8px; }
-  .np-playback { order: -1; }
-  .np-playback .ib { width: 44px; height: 44px; }
-  .np-save { margin-left: auto; }
-  .np-tools {
-    order: 2; flex: 1 0 100%; min-width: 0; gap: 8px; margin: 0 -12px; padding: 2px 12px;
-    border: 0; background: none; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+/* ---------- Now Playing on phones and tablets (NowPlaying.jsx, UpNext.jsx, MoreMenu.jsx) ----------
+   Under the video, top to bottom: title · one line of details · every button in one card, equal
+   cells with a label under each icon (nothing scrolls off the side) · Up next + Recent.
+   Two rows of five on a phone, one row of ten from 600px. From lg up: the compact toolbar. */
+@media (max-width: 1023.98px) {
+  .np-actions {
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px 0; width: 100%; padding: 6px 4px;
+    border: 1px solid var(--line); border-radius: 18px; background: var(--surface);
   }
-  .np-tools::-webkit-scrollbar { display: none; }
-  .np-tools > span[aria-hidden="true"] { display: none; }
-  .np-tools .ib {
-    width: auto; height: 36px; flex: 0 0 auto; gap: 6px; padding: 0 14px 0 11px; border-radius: 999px;
-    border: 1px solid var(--line); background: var(--surface); font-size: 13px; font-weight: 600; white-space: nowrap; text-decoration: none;
+  .np-playback, .np-tools { display: contents; }
+  .np-sleep, .np-more { display: flex; min-width: 0; }
+  .np-actions :is(.np-save, .ib) {
+    position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+    width: 100%; min-width: 0; height: 56px; gap: 5px; padding: 8px 0 0; border: 0; border-radius: 12px; background-color: transparent; box-shadow: none;
+    color: var(--ink-2); font-size: 11.5px; font-weight: 600; line-height: 14px; white-space: nowrap;
   }
-  .np-tools .ib[aria-pressed="true"] { background: var(--secondary); border-color: var(--secondary); color: var(--on-secondary); box-shadow: none; }
-  .np-tools .np-label { display: inline; }
-  .np-tools .ib-count { display: none; }
-  .np-tools .note-dot { top: 5px; right: 6px; }
+  .np-actions :is(.np-save, .ib) > svg { width: 22px; height: 22px; flex: none; }
+  .np-actions .max-lg\:hidden { display: none; } /* these live in More here (this file's rules beat the utility) */
+  .np-actions .np-label { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  /* On (repeat, captions, sleep, notes, chapters) and Saved: a pill behind the icon, like the bar below. */
+  .np-actions :is(.np-save, .ib):not(.np-play)::before {
+    content: ''; position: absolute; z-index: -1; left: 50%; top: 5px; width: 48px; height: 28px; margin-left: -24px;
+    border-radius: 14px; background: transparent; transition: background-color var(--dur-short) var(--ease-standard);
+  }
+  .np-actions .ib[aria-pressed="true"]::before { background: var(--secondary); }
+  .np-actions .ib[aria-pressed="true"] > svg { color: var(--on-secondary); }
+  .np-actions .ib[aria-pressed="true"] { color: var(--secondary-soft-ink); }
+  .np-actions .btn-saved::before { background: var(--primary-soft); }
+  .np-actions .btn-saved { color: var(--primary-soft-ink); }
+  /* Play: the one filled button. */
+  .np-actions .np-play { width: 52px; height: 52px; margin: 2px auto; padding: 0; justify-content: center; border-radius: 50%; background-color: var(--primary); color: var(--on-primary); }
+  .np-actions .np-play > svg { width: 24px; height: 24px; }
+  .np-actions .note-dot { top: 7px; right: auto; left: calc(50% + 8px); }
+  .np-actions .ib-count { display: none; } /* the label says it: "23m" */
+  .np-repeat { order: 1; } .np-prev { order: 2; } .np-play { order: 3; } .np-next { order: 4; } .np-sleep { order: 5; }
+  .np-save { order: 6; } .np-captions { order: 7; } .np-notes { order: 8; } .np-chapters, .np-copy { order: 9; } .np-more { order: 10; }
+  @container stage (min-width: 600px) { .np-actions { grid-template-columns: repeat(10, minmax(0, 1fr)); padding: 6px 8px; } }
+
+  /* The details line: what's playing is plain to see, so no "Playing" / "Paused" there. */
+  .np-meta .badge[data-state="playing"], .np-meta .badge[data-state="paused"], .ends-at-word { display: none; }
+  .np-channel { min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  a.np-channel { padding-block: 12px; margin-block: -12px; }
+
+  .up-next { display: flex; gap: 8px; }
+  .up-next > button { border: 1px solid var(--line); border-radius: 16px; background-color: var(--surface); color: var(--ink); }
+  .up-next-main { display: flex; flex: 1 1 0; min-width: 0; align-items: center; gap: 12px; min-height: 60px; padding: 8px 10px 8px 8px; text-align: left; }
+  .up-next-main > svg { flex: none; color: var(--ink-muted); }
+  .up-next-thumb { display: flex; flex: none; align-items: center; justify-content: center; width: 74px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 9px; background: var(--surface-raised); color: var(--ink-muted); }
+  .up-next-thumb > img { width: 100%; height: 100%; object-fit: cover; }
+  .up-next-label { display: block; font-size: 11.5px; line-height: 16px; font-weight: 600; color: var(--ink-muted); }
+  .up-next-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; line-height: 19px; font-weight: 600; }
+  .up-next-recent { display: flex; flex: 0 0 68px; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11.5px; line-height: 14px; font-weight: 600; }
+  .up-next-recent > svg { color: var(--secondary-soft-ink); }
+  @media (pointer: coarse) { .up-next > button:active { background-image: var(--state-layer); } }
+}
+@media (max-width: 639.98px) {
+  .player-title { font-size: 17px; }
+  /* One line on a phone: a long channel name gives way to the quality and the time left. */
+  .np-channel { flex: 1 1 0; min-width: 96px; max-width: none; }
+}
+/* A phone on its side: the video — and so this card — is narrow. */
+@media (max-width: 1023.98px) and (max-height: 500px) and (orientation: landscape) {
+  .np-actions { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
+}
+.cp-menu-icon { gap: 12px; color: var(--ink); text-decoration: none; }
+.cp-menu-icon > svg { flex: none; color: var(--ink-muted); }
+/* A card's small line (VideoCard): "Channel · 3 weeks ago" — on two lines where its buttons sit beside it. */
+.card-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-meta > i { font-style: normal; }
+@media (max-width: 1023.98px) {
+  .card-meta > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .card-meta > i { display: none; }
 }
 
 /* ---- Page headers on phones: the bottom bar is the way home, so no back arrow; a bigger title

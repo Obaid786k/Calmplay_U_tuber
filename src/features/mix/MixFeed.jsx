@@ -4,18 +4,28 @@ import VideoCard from '@/components/ui/VideoCard';
 import { BookmarkIcon, PlusIcon, RefreshIcon, SparkIcon } from '@/components/icons';
 
 export const MIN_MIX = 3; // fewer than this: not worth showing as a mix — a calm note instead
+const KEEP_PAGES_MAX = 8;
+const keptPages = new Map(); // where it's shown → pages loaded there (until the app closes)
 
 /**
  * "Mix for you" as an endless list (Home and under the player): `page` cards at a time; when the
  * placeholder cards at the end come within ~600px of the screen the next page renders in their
  * place (in a transition, so scrolling never waits). "New mix" starts again from the first page.
+ * `keep` (a name): as many pages as before when you come back, so the page is as long as you left it.
+ * `similar`: the videos most like the one playing first. `on`: false while it isn't on screen.
  */
-export function useEndlessMix(page = 12, active = true) {
-  const [pages, setPages] = useState(1);
-  const { mix, refresh, hasMore, round } = useMix(page, { pages });
+export function useEndlessMix(page = 12, active = true, { keep = null, similar = false, on = true } = {}) {
+  const [pages, setPages] = useState(() => (keep && keptPages.get(keep)) || 1);
+  const { mix, refresh, hasMore, round, alike, hasHistory } = useMix(page, { pages, similar, on });
   const [, startTransition] = useTransition();
   const moreRef = useRef(null);
-  useEffect(() => { setPages(1); }, [round]);
+  const roundRef = useRef(round);
+  useEffect(() => {
+    if (roundRef.current === round) return;
+    roundRef.current = round;
+    setPages(1);
+  }, [round]);
+  useEffect(() => { if (keep) keptPages.set(keep, Math.min(pages, KEEP_PAGES_MAX)); }, [keep, pages]);
   useEffect(() => {
     const el = moreRef.current;
     if (!active || !hasMore || !el || !('IntersectionObserver' in window)) return undefined;
@@ -25,7 +35,7 @@ export function useEndlessMix(page = 12, active = true) {
     io.observe(el);
     return () => io.disconnect();
   }, [active, hasMore, pages, mix]);
-  return { mix, refresh, hasMore, moreRef, page };
+  return { mix, refresh, hasMore, moreRef, page, alike, hasHistory };
 }
 
 /** The cards, the placeholders while there's more, and a quiet end line. */

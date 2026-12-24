@@ -1,5 +1,7 @@
 import { usePlayer, isPlayingStatus } from '@/features/player/PlayerProvider';
 import SleepTimerButton from '@/features/player/SleepTimerButton';
+import MoreMenu from '@/features/player/MoreMenu';
+import UpNext from '@/features/player/UpNext';
 import { useSetting } from '@/features/settings/settingsRepo';
 import { useQueue } from '@/features/queue/useQueue';
 import { usePlaybackClock, endsAtFrom } from '@/features/player/usePlaybackClock';
@@ -24,12 +26,14 @@ const STATUS_BADGE = {
 };
 
 export default function NowPlaying() {
-  const { current, status, error, note, playNext, playPrevious, retry, skip, copyLink, togglePlay, toggleCaptions, pendingAdvance } = usePlayer();
+  const { current, status, error, note, quality, playNext, playPrevious, retry, skip, copyLink, togglePlay, toggleCaptions, pendingAdvance } = usePlayer();
   const [captions] = useSetting('captions');
   const isPlaying = isPlayingStatus(status);
   const [repeatOne, setRepeatOne] = useSetting('repeatOne');
   const { rows } = useQueue();
   const { openSave, toggleBrowse } = useUi();
+  const { chapters } = useChapters();
+  const hasChapters = chapters.length > 0;
   // Is this video in any of your playlists? (the Save button shows it, like YouTube's)
   const saved = useLiveQuery(() => (current ? db.playlistItems.where('videoId').equals(current.id).count() : 0), [current?.id], 0);
 
@@ -75,9 +79,10 @@ export default function NowPlaying() {
           <h1 className="player-title m-0 line-clamp-2 text-xl font-bold leading-[1.35] tracking-[-0.01em]" title={current.title}>
             {current.unresolved ? 'YouTube video' : current.title}
           </h1>
-          <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-muted">
+          {/* Phones and tablets: one line — the channel gives way, the time left and the quality stay. */}
+          <div className="np-meta flex flex-wrap items-center gap-2 text-[13px] text-ink-muted">
             {badge ? (
-              <span className={`badge ${badge.cls}`}>
+              <span className={`badge ${badge.cls}`} data-state={current.liveStatus === 'live' ? 'live' : status}>
                 {badge.cls === 'badge-playing' ? <BarsIcon size={11} /> : null}
                 {badge.cls === 'badge-live' ? <span className="h-1.5 w-1.5 rounded-full bg-current" /> : null}
                 {badge.text}
@@ -85,11 +90,12 @@ export default function NowPlaying() {
             ) : null}
             {current.channelTitle ? (
               channelUrl
-                ? <a href={channelUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-ink">{current.channelTitle}</a>
-                : <span className="font-semibold text-ink">{current.channelTitle}</span>
+                ? <a href={channelUrl} target="_blank" rel="noopener noreferrer" className="np-channel font-semibold text-ink">{current.channelTitle}</a>
+                : <span className="np-channel font-semibold text-ink">{current.channelTitle}</span>
             ) : null}
             {meta.map((m) => (<span key={m} className="before:mr-2 before:content-['·']">{m}</span>))}
             {current.madeForKids ? <span className="badge badge-count">Made for kids</span> : null}
+            {quality ? <span className="badge badge-count" data-quality={quality} title="What YouTube is streaming now. To change it: the video's own ⚙ → Quality. Lower uses less data."><span className="sr-only">Quality </span>{quality}p</span> : null}
             {current.liveStatus !== 'live' ? <EndsAt status={status} /> : null}
             <ChapterChip />
           </div>
@@ -100,9 +106,12 @@ export default function NowPlaying() {
             playback — Previous · Play/Pause (primary: the main button) · Next
             tools    — Repeat · Captions · Sleep timer (toggles: grey off / solid on) · Copy link · Open on YouTube
           (Shuffle and Loop live with the queue they change, in the queue header.)
+          Phones and tablets (index.css, "Now Playing on phones and tablets"): one grid of equal,
+          labelled cells, nothing hidden off the side —
+            Repeat · Previous · Play · Next · Sleep
+            Save · Captions · Notes · Chapters (or Copy link) · More
+          two rows on a phone, one row on a tablet. More holds what's needed less often.
         */}
-        {/* Phones (index.css): playback + Save on one row, the tools below as a sideways-scrolling
-            row of labelled chips (no hover tooltips on touch, so each says what it does). */}
         <div className="np-actions flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -114,25 +123,28 @@ export default function NowPlaying() {
             <BookmarkIcon size={17} />{saved ? 'Saved' : 'Save'}
           </button>
           <div role="group" aria-label="Playback" className="np-playback flex items-center gap-0.5 rounded-xl border border-line bg-surface p-0.75">
-            <button type="button" className="ib ib-ghost ib-sec" style={{ '--size': '38px' }} onClick={playPrevious} aria-label="Previous" title="Previous  P"><PreviousIcon size={18} /></button>
-            <button type="button" className="ib ib-primary" style={{ '--size': '38px' }} onClick={togglePlay} aria-label={isPlaying ? 'Pause' : 'Play'} title={`${isPlaying ? 'Pause' : 'Play'}  K`}>
+            <button type="button" className="np-prev ib ib-ghost ib-sec" style={{ '--size': '38px' }} onClick={playPrevious} aria-label="Previous" title="Previous  P"><PreviousIcon size={18} /><span aria-hidden="true" className="np-label">Previous</span></button>
+            <button type="button" className="np-play ib ib-primary" style={{ '--size': '38px' }} onClick={togglePlay} aria-label={isPlaying ? 'Pause' : 'Play'} title={`${isPlaying ? 'Pause' : 'Play'}  K`}>
               {isPlaying ? <PauseIcon size={18} /> : <PlayIcon size={18} />}
             </button>
-            <button type="button" className="ib ib-ghost ib-sec" style={{ '--size': '38px' }} onClick={() => playNext()} aria-label="Next" title="Next  N"><NextIcon size={18} /></button>
+            <button type="button" className="np-next ib ib-ghost ib-sec" style={{ '--size': '38px' }} onClick={() => playNext()} aria-label="Next" title="Next  N"><NextIcon size={18} /><span aria-hidden="true" className="np-label">Next</span></button>
           </div>
           <div role="group" aria-label="Tools" className="np-tools flex items-center gap-0.5 rounded-xl border border-line bg-surface p-0.75">
-            <button type="button" className="ib ib-ghost" style={{ '--size': '38px' }} onClick={() => setRepeatOne(!repeatOne)} aria-pressed={!!repeatOne} aria-label="Repeat this video" title={`Repeat this video: ${repeatOne ? 'on' : 'off'}  R`}><RepeatOneIcon size={18} /><span aria-hidden="true" className="np-label">Repeat</span></button>
-            <button type="button" className="ib ib-ghost" style={{ '--size': '38px' }} onClick={toggleCaptions} aria-pressed={!!captions} aria-label="Captions" title={`Captions: ${captions ? 'on' : 'off'}  C`}><CaptionsIcon size={18} /><span aria-hidden="true" className="np-label">Captions</span></button>
+            <button type="button" className="np-repeat ib ib-ghost" style={{ '--size': '38px' }} onClick={() => setRepeatOne(!repeatOne)} aria-pressed={!!repeatOne} aria-label="Repeat this video" title={`Repeat this video: ${repeatOne ? 'on' : 'off'}  R`}><RepeatOneIcon size={18} /><span aria-hidden="true" className="np-label">Repeat</span></button>
+            <button type="button" className="np-captions ib ib-ghost" style={{ '--size': '38px' }} onClick={toggleCaptions} aria-pressed={!!captions} aria-label="Captions" title={`Captions: ${captions ? 'on' : 'off'}  C`}><CaptionsIcon size={18} /><span aria-hidden="true" className="np-label">Captions</span></button>
             <SleepTimerButton />
-            <ChaptersButton />
+            {hasChapters ? <ChaptersButton count={chapters.length} /> : null}
             <NotesButton />
-            <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-line" />
-            <button type="button" className="ib ib-ghost ib-sec" style={{ '--size': '38px' }} onClick={toggleBrowse} aria-label="Mini player" title="Mini player — back to Home while it plays  I"><MiniPlayerIcon size={18} /><span aria-hidden="true" className="np-label">Mini player</span></button>
-            <button type="button" className="ib ib-ghost ib-sec" style={{ '--size': '38px' }} onClick={copyLink} aria-label="Copy link" title="Copy link  Shift+C"><CopyIcon size={18} /><span aria-hidden="true" className="np-label">Copy link</span></button>
-            <a className="ib ib-ghost ib-sec" style={{ '--size': '38px' }} href={ytUrl} target="_blank" rel="noopener noreferrer" aria-label="Open on YouTube" title="Open on YouTube"><ExternalIcon size={18} /><span aria-hidden="true" className="np-label">YouTube</span></a>
+            <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-line max-lg:hidden" />
+            <button type="button" className="ib ib-ghost ib-sec max-lg:hidden" style={{ '--size': '38px' }} onClick={toggleBrowse} aria-label="Mini player" title="Mini player — back to Home while it plays  I"><MiniPlayerIcon size={18} /></button>
+            <button type="button" className={`np-copy ib ib-ghost ib-sec ${hasChapters ? 'max-lg:hidden' : ''}`} style={{ '--size': '38px' }} onClick={copyLink} aria-label="Copy link" title="Copy link  Shift+C"><CopyIcon size={18} /><span aria-hidden="true" className="np-label">Copy link</span></button>
+            <a className="ib ib-ghost ib-sec max-lg:hidden" style={{ '--size': '38px' }} href={ytUrl} target="_blank" rel="noopener noreferrer" aria-label="Open on YouTube" title="Open on YouTube"><ExternalIcon size={18} /></a>
           </div>
+          <MoreMenu />
         </div>
       </div>
+
+      <UpNext />
 
       {current.description ? (
         <details className="np-desc rounded-xl border border-line bg-surface text-sm text-ink-2">
@@ -164,7 +176,7 @@ function EndsAt({ status }) {
       title={`${paused ? 'If you carry on now, it ends' : 'Ends'} at ${at}${rate !== 1 ? ` (at ${rate}× speed)` : ''}`}
     >
       <ClockIcon size={13} />
-      <span>Ends at <b>{at}</b></span>
+      <span><span className="ends-at-word">Ends at </span><b>{at}</b></span>
       <span className="ends-at-left">{formatDuration(ends.leftSec) || '0:00'} left</span>
       {rate !== 1 ? <span className="ends-at-rate">{rate}×</span> : null}
     </span>
@@ -179,7 +191,7 @@ function NotesButton() {
   return (
     <button
       type="button"
-      className="ib ib-ghost relative"
+      className="np-notes ib ib-ghost relative"
       style={{ '--size': '38px' }}
       onClick={() => toggleNotes()}
       aria-pressed={notesOpen}
@@ -194,12 +206,10 @@ function NotesButton() {
 }
 
 /** Opens / closes the Chapters panel (O). Only shown when the video has chapters. */
-function ChaptersButton() {
-  const { chapters } = useChapters();
+function ChaptersButton({ count }) {
   const { chaptersOpen, toggleChapters } = useUi();
-  if (!chapters.length) return null;
   return (
-    <button type="button" className="ib ib-ghost" style={{ '--size': '38px' }} onClick={() => toggleChapters()} aria-pressed={chaptersOpen} aria-label="Chapters" title={`Chapters (${chapters.length})  O`}>
+    <button type="button" className="np-chapters ib ib-ghost" style={{ '--size': '38px' }} onClick={() => toggleChapters()} aria-pressed={chaptersOpen} aria-label="Chapters" title={`Chapters (${count})  O`}>
       <ChaptersIcon size={18} />
       <span aria-hidden="true" className="np-label">Chapters</span>
     </button>

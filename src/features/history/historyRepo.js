@@ -6,6 +6,17 @@ const hasRealDetails = (video) => !video.unresolved && video.title && video.titl
 export const historyRepo = {
   all: () => db.history.orderBy('playedAt').reverse().toArray(),
 
+  /** The `n` videos played last, newest first — without reading the rest, however many there are. */
+  async latest(n) {
+    if (n <= 100) return db.history.orderBy('playedAt').reverse().limit(n).toArray();
+    // Many: reading backwards goes row by row in some browsers. Find where the latest n begin, and
+    // read from there in one go.
+    const older = (await db.history.count()) - n;
+    const first = older > 0 ? await db.history.orderBy('playedAt').offset(older).first() : null;
+    const rows = await (first ? db.history.where('playedAt').aboveOrEqual(first.playedAt) : db.history).toArray();
+    return rows.sort((a, b) => b.playedAt - a.playedAt).slice(0, n);
+  },
+
   /** One row per video; playing again bumps playedAt and playCount. */
   async upsert(video) {
     await db.transaction('rw', db.history, async () => {

@@ -38,6 +38,8 @@ function savePos(p) {
 
 /** Outer size of the mini player (1px border, bar, then a 16:9 video). */
 const touchScreen = () => !!window.matchMedia?.('(pointer: coarse)').matches;
+/** The bar over the mini player's video: taller on touch screens, for finger-sized buttons. */
+const barHeight = () => (touchScreen() ? M.barHeightTouch : M.barHeight);
 /** A phone on its side: wider than the phone breakpoint, but short and touch — still a phone. */
 const shortTouch = (vw, vh) => vh < 500 && vw > vh && touchScreen();
 
@@ -45,9 +47,9 @@ function miniSize(vw, vh) {
   const base = vw < M.phoneBreakpoint ? Math.round(vw * M.phoneWidthVw) : M.width;
   // Touch screens that are short (a phone on its side): at most ~45% of the height, so it never
   // covers half the screen. Desktop windows keep their size (the mouse can move it anywhere).
-  const byHeight = touchScreen() ? Math.round(((vh * 0.45 - M.barHeight - 2) * 16) / 9 + 2) : Infinity;
+  const byHeight = touchScreen() ? Math.round(((vh * 0.45 - barHeight() - 2) * 16) / 9 + 2) : Infinity;
   const w = Math.max(160, Math.min(base, byHeight));
-  return { w, h: Math.round(2 + M.barHeight + ((w - 2) * 9) / 16) };
+  return { w, h: Math.round(2 + barHeight() + ((w - 2) * 9) / 16) };
 }
 
 function defaultPos(size, vw, vh) {
@@ -138,7 +140,7 @@ export default function PlayerDock({ onMiniRect }) {
   /** Where the video sits inside the mini player at `p` (to grow / shrink toward it). */
   const miniVideoRect = (p) => (docked
     ? { left: p.x + 1, top: p.y + 1, width: DOCK_VIDEO_W }
-    : { left: p.x + 1, top: p.y + 1 + M.barHeight, width: size.w - 2 });
+    : { left: p.x + 1, top: p.y + 1 + barHeight(), width: size.w - 2 });
 
   // ---------- drag by the bar (mouse + touch) ----------
   // Desktop: the bar moves the mini player anywhere. Phones, like YouTube: tap it (or the video)
@@ -442,7 +444,7 @@ export default function PlayerDock({ onMiniRect }) {
           data-mini-touch
           aria-hidden="true"
           className={docked ? 'absolute inset-y-0 left-0 touch-none' : 'absolute inset-x-0 bottom-0 touch-none'}
-          style={docked ? { width: DOCK_VIDEO_W } : { top: M.barHeight + 1 }}
+          style={docked ? { width: DOCK_VIDEO_W } : { top: barHeight() + 1 }}
           {...pointer}
         />
       ) : null}
@@ -451,7 +453,7 @@ export default function PlayerDock({ onMiniRect }) {
 }
 
 /**
- * 36px bar above the video: drag handle, title, play/pause, expand, close. Never over the video.
+ * A thin bar above the video: drag handle, title, play/pause, expand, close. Never over the video.
  * Phones: tap = big player, swipe up = big player, swipe down = close.
  */
 function MiniBar({ dragging, phone, ...pointer }) {
@@ -466,7 +468,8 @@ function MiniBar({ dragging, phone, ...pointer }) {
     <div
       data-mini-bar
       {...pointer}
-      className={`flex h-9 shrink-0 touch-none select-none items-center gap-1 border-b border-line pl-2 pr-1 ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+      style={{ height: barHeight() }}
+      className={`flex shrink-0 touch-none select-none items-center gap-1 border-b border-line pl-2 pr-1 ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
     >
       <span className="flex shrink-0 text-ink-muted"><DragIcon size={14} /></span>
       <span className="min-w-0 flex-1 truncate text-xs font-semibold text-ink" title={phone ? `${title} — tap for the big player, swipe down to close` : title}>{title}</span>

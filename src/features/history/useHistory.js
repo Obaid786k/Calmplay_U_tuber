@@ -3,8 +3,9 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { historyRepo } from '@/features/history/historyRepo';
 import { notify } from '@/lib/notify';
 
-export function useHistory() {
-  const rows = useLiveQuery(() => historyRepo.all(), [], null);
+/** Your history, newest first, live. `latest`: only that many — for lists that show just a few. */
+export function useHistory({ latest = null } = {}) {
+  const rows = useLiveQuery(() => (latest ? historyRepo.latest(latest) : historyRepo.all()), [latest], null);
 
   const remove = useCallback(async (videoId) => {
     const removed = await historyRepo.remove(videoId);

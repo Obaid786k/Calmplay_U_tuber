@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useHistory } from '@/features/history/useHistory';
 import HistoryCard from '@/features/history/HistoryCard';
 import { historyRowToVideo } from '@/features/history/historyRepo';
@@ -15,6 +15,7 @@ import { SearchIcon, HistoryIcon, DeleteIcon, CloseIcon, PlayIcon, PlusIcon, Boo
 
 const ORDER = ['Today', 'Yesterday', 'This week', 'Earlier'];
 const WEEK_MS = 7 * 86_400_000;
+const ROWS = 24; // rows on the page at first, and added each time you come near the end
 
 /**
  * The History tab of the Library page (the video keeps playing in the floating mini player).
@@ -30,9 +31,10 @@ export default function HistoryPanel() {
   const { playVideos, queueVideos } = usePlaylistActions();
   const [enabled, setEnabled] = useSetting('historyEnabled');
   const [filter, setFilter] = useState('');
+  const query = useDeferredValue(filter); // typing never waits for the list
 
   const groups = useMemo(() => {
-    const f = filter.trim().toLowerCase();
+    const f = query.trim().toLowerCase();
     const list = f ? rows.filter((r) => `${r.title} ${r.channelTitle}`.toLowerCase().includes(f)) : rows;
     const now = new Date();
     const map = new Map();
@@ -42,7 +44,7 @@ export default function HistoryPanel() {
       map.get(g).push(r);
     }
     return ORDER.filter((g) => map.has(g)).map((g) => ({ label: g, items: map.get(g) }));
-  }, [rows, filter]);
+  }, [rows, query]);
 
   const stats = useMemo(() => {
     const since = Date.now() - WEEK_MS;
@@ -59,13 +61,19 @@ export default function HistoryPanel() {
   }, [rows]);
 
   const playing = status === 'playing';
+  // Everything that matches (counts, "Select all"); on the page only as many rows as you've scrolled to.
   const shownIds = useMemo(() => groups.flatMap((g) => g.items.map((r) => r.videoId)), [groups]);
+  const { count, moreRef } = useRowsAsYouScroll(shownIds.length, query);
+  const visible = useMemo(() => {
+    let left = count;
+    return groups.map((g) => { const items = g.items.slice(0, left); left -= items.length; return { ...g, items, total: g.items.length }; }).filter((g) => g.items.length);
+  }, [groups, count]);
   const sel = useSelection(shownIds);
   const picked = () => shownIds.filter((id) => sel.isSelected(id)).map((id) => historyRowToVideo(rows.find((r) => r.videoId === id)));
   const done = (fn) => async () => { const v = picked(); sel.stop(); await fn(v); };
 
   return (
-      <div className="grid gap-5 @4xl/stage:grid-cols-[minmax(0,1fr)_300px] @4xl/stage:items-start @4xl/stage:gap-6">
+      <div className="grid grid-cols-1 gap-5 @4xl/stage:grid-cols-[minmax(0,1fr)_300px] @4xl/stage:items-start @4xl/stage:gap-6">
         {/*
           ---------- tools ----------
           Wide: one sticky column on the right. Narrow: the wrapper "dissolves" (display: contents)
@@ -161,14 +169,14 @@ export default function HistoryPanel() {
                 hint={filter ? 'Try another word.' : 'Videos you watch show up here and stay until you delete them.'}
               />
             </div>
-          ) : groups.map((g) => (
+          ) : visible.map((g) => (
             <section key={g.label} aria-labelledby={`history-${g.label}`} className="flex flex-col gap-1">
               <h2
                 id={`history-${g.label}`}
                 className="sticky top-0 z-1 -mx-1 m-0 flex items-baseline gap-2 bg-bg/95 px-1 py-2 text-sm font-bold backdrop-blur-sm"
               >
                 {g.label}
-                <span className="text-xs font-semibold text-ink-muted">{g.items.length}</span>
+                <span className="text-xs font-semibold text-ink-muted">{g.total}</span>
               </h2>
               {g.items.map((r) => (
                 <HistoryCard
@@ -186,9 +194,35 @@ export default function HistoryPanel() {
               ))}
             </section>
           ))}
+          {!loading && count < shownIds.length ? <div ref={moreRef} data-more-rows><RowSkeletons count={3} /></div> : null}
         </div>
       </div>
   );
+}
+
+let keptRows = ROWS; // coming back to the page: as long as you left it
+
+/**
+ * A long list, a page of rows at a time: the next ones render when the placeholders at the end come
+ * within ~800px of the screen. (All at once, 500 rows froze a phone for over a second — and again
+ * on every letter typed in the search.) A new search starts from the first rows.
+ */
+function useRowsAsYouScroll(total, query) {
+  const [state, setState] = useState(() => ({ query, count: keptRows }));
+  const count = state.query === query ? state.count : ROWS;
+  const moreRef = useRef(null);
+  useEffect(() => { if (!query) keptRows = Math.min(count, 400); }, [query, count]);
+  useEffect(() => {
+    const el = moreRef.current;
+    if (count >= total || !el) return undefined;
+    if (!('IntersectionObserver' in window)) { setState({ query, count: total }); return undefined; }
+    const io = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting) setState({ query, count: count + ROWS });
+    }, { rootMargin: '0px 0px 800px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [count, total, query]);
+  return { count, moreRef };
 }
 
 function Stat({ value, label }) {

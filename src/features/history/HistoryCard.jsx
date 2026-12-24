@@ -6,7 +6,8 @@ import { PlusIcon, DeleteIcon, BarsIcon, BookmarkIcon } from '@/components/icons
 /**
  * One played video on the History page: a big thumbnail (sized by the space the page has),
  * a two-line title that plays it again, channel, when it was watched and how often.
- * Actions on the right: add to queue (secondary) and remove (danger, with Undo toast).
+ * Actions: save, add to queue (secondary) and remove (danger, with Undo toast) — on the right, or
+ * under the text where the page is narrow (three finger-sized buttons left ~70px for the title).
  */
 export default function HistoryCard({ row, when, isCurrent, playing, onPlay, onAdd, onSave, onRemove, selection }) {
   const video = historyRowToVideo(row);
@@ -22,6 +23,7 @@ export default function HistoryCard({ row, when, isCurrent, playing, onPlay, onA
       <div className="w-36 shrink-0 @xl/stage:w-48 @5xl/stage:w-60">
         <Thumbnail video={video} fluid label={selecting ? 'Select' : 'Play again'} onPlay={act} />
       </div>
+      <div className="flex min-w-0 flex-1 flex-col @xl/stage:flex-row @xl/stage:gap-4 @xl/stage:self-stretch">
       <div className="flex min-w-0 flex-1 flex-col gap-1 pt-0.5">
         <button
           type="button"
@@ -42,7 +44,7 @@ export default function HistoryCard({ row, when, isCurrent, playing, onPlay, onA
         </div>
       </div>
       {selecting ? null : (
-      <div className="flex shrink-0 items-center gap-0.5 self-center">
+      <div className="-mb-1 flex shrink-0 items-center gap-0.5 self-end @xl/stage:mb-0 @xl/stage:self-center">
         {onSave ? (
           <button type="button" className="ib ib-ghost ib-sec" onClick={() => onSave(video)} aria-label={`Save to playlist: ${row.title}`} title="Save to playlist">
             <BookmarkIcon size={17} />
@@ -56,6 +58,7 @@ export default function HistoryCard({ row, when, isCurrent, playing, onPlay, onA
         </button>
       </div>
       )}
+      </div>
     </article>
   );
 }

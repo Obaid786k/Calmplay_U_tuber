@@ -1,10 +1,11 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useSettings, settingsRepo } from '@/features/settings/settingsRepo';
 import { SHEET } from '@/config/app';
+import { createBackStack } from '@/features/ui/backStack';
 
-/** Phones show the side panel as a bottom sheet: anything that shows the panel opens it there. */
-const onPhone = () => typeof window !== 'undefined' && window.innerWidth < SHEET.breakpoint;
+/** Phones and tablets show the side panel as a bottom sheet: anything that shows the panel opens it there. */
+const sheetSize = () => typeof window !== 'undefined' && window.innerWidth < SHEET.breakpoint;
 
 /**
  * Leaving cinema mode: a short cross-fade (View Transitions, Chrome / Edge) instead of a jump cut
@@ -39,7 +40,9 @@ export function UiProvider({ children }) {
   // On top of the side panel: Chapters (O) or Notes (Shift+N); the queue folds under it.
   const [sideTop, setSideTop] = useState(null); // null | 'chapters' | 'notes'
   const sideTopRef = useRef(null);
-  const [sheetOpen, setSheetOpen] = useState(false); // phones: the side panel as a bottom sheet
+  const [sheetOpen, setSheetOpenState] = useState(false); // phones, tablets: the side panel as a bottom sheet
+  const sheetOpenRef = useRef(false);
+  const setSheetOpen = useCallback((open) => { sheetOpenRef.current = open; setSheetOpenState(open); }, []);
   const [miniHidden, setMiniHidden] = useState(false);     // mini player closed until back to the player
   const [searchQuery, setSearchQuery] = useState('');
   const [addOpen, setAddOpen] = useState(false);
@@ -65,14 +68,13 @@ export function UiProvider({ children }) {
   // Whether a video is loaded (told by the player): the player view only exists with one.
   const hasVideoRef = useRef(false);
   const goTo = useCallback((target) => {
-    const next = target === 'browse' ? 'home' : target; // Browse became Home
-    if (mainViewRef.current === next) return;
-    beforeChange.current.forEach((fn) => fn(mainViewRef.current, next));
-    mainViewRef.current = next;
-    if (next !== 'player') lastPageRef.current = next;
-    if (next === 'home' || next === 'player') lastBaseRef.current = next;
-    setMainViewState(next);
-    if (next === 'player') setMiniHidden(false);
+    if (mainViewRef.current === target) return;
+    beforeChange.current.forEach((fn) => fn(mainViewRef.current, target));
+    mainViewRef.current = target;
+    if (target !== 'player') lastPageRef.current = target;
+    if (target === 'home' || target === 'player') lastBaseRef.current = target;
+    setMainViewState(target);
+    if (target === 'player') setMiniHidden(false);
   }, []);
   // The video is gone (everything reset) while the player is open: back to Home, never an empty player.
   const reportVideo = useCallback((on) => {
@@ -109,15 +111,15 @@ export function UiProvider({ children }) {
   const openPlayer = useCallback(() => { if (hasVideoRef.current) goTo('player'); }, [goTo]);
   /** Home (the bottom bar / rail, the logo): the landing feed; a video carries on in the mini player. */
   const goHome = useCallback(() => { setFocusMode(false); goTo('home'); }, [goTo]);
-  /** Chapters or Notes on top of the side panel (the panel opens if hidden — a sheet on phones). */
+  /** Chapters or Notes on top of the side panel (the panel opens if hidden — a sheet on phones and tablets). */
   const toggleTop = useCallback((which, open) => {
     const isOpen = sideTopRef.current === which;
     const next = typeof open === 'boolean' ? open : !isOpen;
     if (!next && !isOpen) return;
     sideTopRef.current = next ? which : null;
     setSideTop(sideTopRef.current);
-    if (next) { settingsRepo.set('rightPanel', true); setFocusMode(false); if (onPhone()) setSheetOpen(true); }
-  }, []);
+    if (next) { settingsRepo.set('rightPanel', true); setFocusMode(false); if (sheetSize()) setSheetOpen(true); }
+  }, [setSheetOpen]);
   /** O / the Chapters button. */
   const toggleChapters = useCallback((open) => toggleTop('chapters', open), [toggleTop]);
   /** Shift+N / the Notes button. */
@@ -136,15 +138,21 @@ export function UiProvider({ children }) {
 
   const setView = useCallback((v) => {
     setViewState(v);
+    // Search results, and the queue opened as a sheet, get the whole panel: Chapters / Notes left
+    // open on top of it from before would take half (on a phone: most) of the room.
+    if (v === 'search' || (sheetSize() && !sheetOpenRef.current)) { sideTopRef.current = null; setSideTop(null); }
     // Asked to show the queue / recent while Chapters / Notes fold them into a bar: unfold to half.
     if (sideTopRef.current) settingsRepo.set('chaptersLayout', 'split');
-    if (onPhone()) setSheetOpen(true);
+    if (sheetSize()) setSheetOpen(true);
     if (v !== 'search') settingsRepo.set('panelView', v);
     settingsRepo.set('rightPanel', true);
     setFocusMode(false);
-  }, []);
+  }, [setSheetOpen]);
 
-  const toggleRight = useCallback(() => settingsRepo.set('rightPanel', !rightOpen), [rightOpen]);
+  const toggleRight = useCallback(() => {
+    if (sheetSize()) { setSheetOpen(!sheetOpenRef.current); return; }
+    settingsRepo.set('rightPanel', !rightOpen);
+  }, [rightOpen, setSheetOpen]);
 
   const focusRef = useRef(false);
   focusRef.current = focusMode;
@@ -164,11 +172,33 @@ export function UiProvider({ children }) {
     setView('search');
   }, [goTo, setView]);
 
+  // ---------- Back (phone button / gesture, browser arrow): the screen before (backStack.js) ----------
+  const place = mainView === 'library' && libraryTab === 'playlists' && openPlaylistId ? `playlist:${openPlaylistId}` : mainView;
+  const layer = focusMode ? 'cinema' : sheetOpen ? 'sheet' : null;
+  const showRef = useRef(null);
+  showRef.current = ({ page, layer: on }) => {
+    const playlist = page.startsWith('playlist:') ? page.slice('playlist:'.length) : null;
+    if (playlist) setLibraryTab('playlists');
+    if (playlist || page === 'library') setOpenPlaylistId(playlist);
+    goTo(playlist ? 'library' : page === 'player' && !hasVideoRef.current ? 'home' : page);
+    setSheetOpen(on === 'sheet' && sheetSize());
+    setFocusMode(on === 'cinema' && hasVideoRef.current);
+  };
+  const backRef = useRef(null);
+  useEffect(() => {
+    const back = createBackStack({ onBack: (to) => showRef.current(to) });
+    backRef.current = back;
+    return () => { back.destroy(); backRef.current = null; };
+  }, []);
+  useEffect(() => { backRef.current?.show(place, layer); }, [place, layer]);
+  /** Is this one of the screens you came through? Asked before the new screen joins them. */
+  const cameThrough = useCallback((p) => !!backRef.current?.has(p), []);
+
   const hideMini = useCallback(() => setMiniHidden(true), []);
   const showMini = useCallback(() => setMiniHidden(false), []);
 
   const value = useMemo(() => ({
-    mainView, openHistory, openSettings, openStats, closePage, minimizePlayer, onBeforeMainViewChange,
+    mainView, place, cameThrough, openHistory, openSettings, openStats, closePage, minimizePlayer, onBeforeMainViewChange,
     openPlayer, goHome, reportVideo,
     libraryTab, setLibraryTab, openLibrary, openPlaylistId, openPlaylist, closePlaylist, toggleBrowse,
     saveVideos, openSave, closeSave, sideTop, chaptersOpen: sideTop === 'chapters', notesOpen: sideTop === 'notes', toggleChapters, toggleNotes,
@@ -179,9 +209,9 @@ export function UiProvider({ children }) {
     searchQuery, runSearch, clearSearch: () => { setSearchQuery(''); setView('queue'); },
     addOpen, setAddOpen,
     shortcutsOpen, setShortcutsOpen,
-  }), [mainView, openHistory, openSettings, openStats, closePage, minimizePlayer, onBeforeMainViewChange,
+  }), [mainView, place, cameThrough, openHistory, openSettings, openStats, closePage, minimizePlayer, onBeforeMainViewChange,
     openPlayer, goHome, reportVideo,
-    libraryTab, openLibrary, openPlaylistId, openPlaylist, closePlaylist, toggleBrowse, saveVideos, openSave, closeSave, sideTop, toggleChapters, toggleNotes, sheetOpen, miniHidden, hideMini, showMini,
+    libraryTab, openLibrary, openPlaylistId, openPlaylist, closePlaylist, toggleBrowse, saveVideos, openSave, closeSave, sideTop, toggleChapters, toggleNotes, sheetOpen, setSheetOpen, miniHidden, hideMini, showMini,
     panelView, setView, rightOpen, toggleRight, focusMode, setCinema, toggleFocus, searchQuery, runSearch, addOpen, shortcutsOpen]);
 
   return <UiContext.Provider value={value}>{children}</UiContext.Provider>;

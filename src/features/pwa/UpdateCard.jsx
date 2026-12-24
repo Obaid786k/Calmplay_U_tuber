@@ -20,7 +20,7 @@ export default function UpdateCard() {
       <div className="min-w-0 flex-1">
         <div className="update-card-title">Update available</div>
         <div className="update-card-detail">
-          A new version of Calmplay is ready. Updating takes a second{current && resume ? ' — your video carries on' : ''}.
+          A new version of Calmplay is ready. Updating takes a second{current ? (resume ? ' — your video carries on' : ' — your place in the video is kept') : ''}.
         </div>
       </div>
       <button type="button" className="btn btn-primary update-card-action" onClick={applyUpdate}>Update</button>

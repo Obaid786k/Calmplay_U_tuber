@@ -51,7 +51,7 @@ export default function SettingsPage() {
   const set = (k) => (v) => settingsRepo.set(k, v);
   const { clear: clearHistory, rows: historyRows } = useHistory();
   const { clear: clearQueue, rows: queueRows } = useQueue();
-  const { reset } = usePlayer();
+  const { reset, quality } = usePlayer();
   const { closePage, setShortcutsOpen, toggleFocus } = useUi();
   const installState = useInstallState();
   const [confirm, setConfirm] = useState(false);
@@ -195,13 +195,16 @@ export default function SettingsPage() {
                   ))}
                 </div>
               </Row>
-              <ToggleRow title="Continue playing on reload" description="When you reopen Calmplay, the last video carries on from where you left off." checked={s.resumeOnStart} onChange={set('resumeOnStart')} />
+              <ToggleRow title="Continue playing on reload" description={s.resumeOnStart ? 'When you reopen Calmplay, the last video plays by itself from where you left off. Uses data as soon as the app opens (not with your phone\'s Data Saver on).' : 'When you reopen Calmplay, the last video waits where you left off. No video data is used until you press play.'} checked={s.resumeOnStart} onChange={set('resumeOnStart')} />
+              <Row title="Video quality" description="Only YouTube can change it: tap ⚙ on the video → Quality. 144p–360p use far less data than 720p, and YouTube keeps your choice for the next videos. If it ever forgets it, Calmplay tells you.">
+                <span className="badge badge-count">{quality ? `Now ${quality}p` : 'Nothing playing'}</span>
+              </Row>
               <ToggleRow title="Autoplay next video" description="Starts the next video in your queue when one ends." checked={s.autoplayNext} onChange={set('autoplayNext')} />
               <ToggleRow title="Keep playing in background" description="The next video starts even when this tab isn't open." checked={s.backgroundPlay} onChange={set('backgroundPlay')} />
               <ToggleRow title="Loop queue" description="Videos stay in the queue and it starts over after the last one." checked={s.loopQueue} onChange={set('loopQueue')} />
               <ToggleRow title="Captions" description="Show captions on every video that has them (in your language when there is one). Shortcut: C." checked={s.captions} onChange={set('captions')} />
               <ToggleRow title="Repeat this video" description="Plays the current video again and again." checked={s.repeatOne} onChange={set('repeatOne')} />
-              <ToggleRow title={'Keep "Mix for you" open'} description="Suggestions from your history and playlists under the player (made on this device). Off: a slim bar — scroll down or click it to open — and the player gets more room." checked={s.showSuggestions} onChange={set('showSuggestions')} />
+              <ToggleRow title={'Keep "Similar videos" open'} description="Under the player: videos from your history and playlists, the ones most like the video that's playing first (made on this device). Off: a slim bar — scroll down or click it to open — and the player gets more room." checked={s.showSuggestions} onChange={set('showSuggestions')} />
               <ToggleRow title="Chapters follow the video" description="In the Chapters panel (O), the playing chapter stays in view (Sync)." checked={s.chaptersSync} onChange={set('chaptersSync')} />
             </Card>
           </Section>

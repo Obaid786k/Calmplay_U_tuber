@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { useUi } from '@/features/ui/UiProvider';
 import { useQueue } from '@/features/queue/useQueue';
 import { usePlayer } from '@/features/player/PlayerProvider';
+import { nextRow } from '@/features/queue/nextRow';
 import { useSetting } from '@/features/settings/settingsRepo';
 import QueueView from '@/features/queue/QueueView';
 import { RowSkeletons } from '@/components/ui/EmptyState';
@@ -17,7 +18,7 @@ const NotesPanel = lazy(() => import('@/features/notes/NotesPanel'));
  * Queue · Recent tabs, plus Search results while searching. History and Settings are pages.
  * With Chapters (O) or Notes (Shift+N) open, they take the top and the tabs move under them —
  * folded into one bar (the default: the top gets the room) or as the lower half (the chevron
- * switches). On phones the whole panel is a bottom sheet (see App.jsx / SideSheet).
+ * switches). On phones and tablets the whole panel is a bottom sheet (see App.jsx / SideSheet).
  */
 export default function RightPanel() {
   const { sideTop, panelView } = useUi();
@@ -96,9 +97,7 @@ function DockBar({ onOpen }) {
   const { rows } = useQueue();
   const { queueRow } = usePlayer();
   const above = sideTop === 'notes' ? 'notes' : 'chapters';
-  const cur = queueRow ? rows.find((r) => r.id === queueRow.id) : null;
-  const from = cur?.position ?? queueRow?.position;
-  const next = rows.find((r) => r.id !== queueRow?.id && (from == null || r.position > from)) ?? rows.find((r) => r.id !== queueRow?.id);
+  const next = nextRow(rows, queueRow);
   const view = panelView === 'search'
     ? { Icon: SearchIcon, title: 'Search results', sub: 'Open to see them' }
     : panelView === 'recent'

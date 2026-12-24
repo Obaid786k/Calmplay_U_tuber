@@ -11,12 +11,11 @@ import { HistoryIcon, ChevronRightIcon } from '@/components/icons';
 
 /** Panel tab: the last few played videos, newest first. The full list is the History page. */
 export default function RecentView() {
-  const { rows, loading, remove } = useHistory();
+  const { rows: recent, loading, remove } = useHistory({ latest: RECENT_PLAYED_MAX });
   const { current, status, playNow } = usePlayer();
   const { add } = useQueue();
   const { openHistory } = useUi();
   const [enabled] = useSetting('historyEnabled');
-  const recent = rows.slice(0, RECENT_PLAYED_MAX);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -43,7 +42,7 @@ export default function RecentView() {
         )}
       </div>
 
-      {rows.length ? (
+      {recent.length ? (
         <button type="button" className="btn btn-ghost w-full" onClick={openHistory} title="History  H">
           See full history<ChevronRightIcon size={16} />
         </button>

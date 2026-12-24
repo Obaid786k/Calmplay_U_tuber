@@ -22,7 +22,7 @@ const yt = vi.hoisted(() => {
       // Like the real API: the mount node is replaced by an iframe.
       state.iframe = document.createElement('iframe');
       mount.replaceWith(state.iframe);
-      setTimeout(() => opts.events.onReady({ target: this }), 0);
+      if (!state.offline) setTimeout(() => opts.events.onReady({ target: this }), 0); // no connection: never ready
     }
     loadVideoById({ videoId, startSeconds }) {
       calls.load += 1;
@@ -32,6 +32,7 @@ const yt = vi.hoisted(() => {
       setTimeout(() => this.opts.events.onStateChange({ data: 1 }), 0);
     }
     getPlayerState() { return state.ytState; }
+    getPlaybackQuality() { return state.quality; }
     cueVideoById() { calls.cue += 1; }
     playVideo() { calls.play += 1; }
     pauseVideo() { calls.pause += 1; }
@@ -674,9 +675,11 @@ describe('keyboard shortcuts', () => {
     expect(document.documentElement.dataset.cinema).toBe('');
     expect(host.querySelector('.cinema-backdrop .cinema-ambient')).not.toBe(null);
     expect(host.querySelector('#search-input')).toBe(null);
-    // the top row: the app's logo (left) and ✕ (right), no title; both fade with the cursor
+    // the top row: the app's logo (left) and ✕ (right), no title to see; both fade with the cursor.
+    // Screen readers get the page's name (h1) there: the title under the video isn't on this screen.
     expect(host.querySelector('header.cinema-top [aria-label="Calmplay"]')).not.toBe(null);
-    expect(host.querySelector('header.cinema-top').textContent).toBe('Calmplay');
+    expect(host.querySelector('header.cinema-top h1.sr-only').textContent).toContain('Calm test video');
+    expect([...host.querySelectorAll('header.cinema-top > :not(h1)')].map((n) => n.textContent).join('')).toBe('Calmplay');
     const exit = host.querySelector('header.cinema-top button[aria-label="Exit cinema mode"]');
     expect(exit.classList.contains('chrome-fade')).toBe(true);
     expect(host.querySelector('[aria-label="Cinema controls"]')).toBe(null);
@@ -870,17 +873,62 @@ describe('shortcuts keep working', () => {
 });
 
 // ---------------------------------------------------------------------------------------------
-// Reload: the last video carries on playing (not just cued), shown in the queue as Playing.
+// Reload: the last video waits where it was (default), or carries on by itself (setting on).
 // If the browser blocks sound on a fresh page, it plays muted until the first key / click.
 // ---------------------------------------------------------------------------------------------
 describe('continue playing on reload', () => {
-  it('starts the last video from where it was, and handles blocked sound', async () => {
+  it('waits, ready where it was, without streaming anything (the default)', async () => {
+    const { queueRepo } = await import('@/features/queue/queueRepo');
+    const { historyRepo } = await import('@/features/history/historyRepo');
+    const last = { ...VIDEO, id: 'cuedvideo1a', title: 'Waiting for me' };
+    await db.open();
+    await Promise.all([db.queue.clear(), db.history.clear(), db.settings.clear()]);
+    await historyRepo.upsert(last);
+    localStorage.setItem('calmplay-resume', JSON.stringify({ video: last, positionSec: 125 }));
+    const [loads, cues, plays] = [yt.calls.load, yt.calls.cue, yt.calls.play];
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <UiProvider><PlayerProvider><App /><Probe /></PlayerProvider></UiProvider>
+        </QueryClientProvider>,
+      );
+    });
+    await until(() => yt.calls.cue > cues, 'the last video to be cued');
+    await flush(100);
+    expect([yt.calls.load, yt.calls.play]).toEqual([loads, plays]); // nothing plays by itself
+    expect(ctx.player.status).toBe('cued');
+    expect(ctx.ui.mainView).toBe('home');
+    expect(host.querySelector('[data-player-slot]').dataset.mode).toBe('mini');
+    expect((await queueRepo.all()).map((r) => r.videoId)).toEqual([last.id]); // its row, on top
+
+    // Play → it carries on, and that isn't a new play in History.
+    await act(async () => { ctx.player.togglePlay(); });
+    expect(yt.calls.play).toBe(plays + 1);
+    await act(async () => { yt.state.player.opts.events.onStateChange({ data: 1 }); });
+    await until(() => ctx.player.status === 'playing', 'it to play');
+    expect((await historyRepo.all())[0].playCount).toBe(1);
+
+    // The quality YouTube streams in shows under the player, whatever was picked in its ⚙ menu.
+    await act(async () => { ctx.ui.openPlayer(); });
+    await act(async () => { yt.state.player.opts.events.onPlaybackQualityChange({ data: 'tiny' }); });
+    expect(host.querySelector('[data-quality]').textContent).toContain('144p');
+
+    await act(async () => { root.unmount(); });
+    host.remove();
+  });
+
+  it('switched on: starts the last video from where it was, and handles blocked sound', async () => {
     const { queueRepo } = await import('@/features/queue/queueRepo');
     const { historyRepo } = await import('@/features/history/historyRepo');
     const last = { ...VIDEO, id: 'resumevideo', title: 'Where I left off' };
     await db.open();
     await Promise.all([db.queue.clear(), db.history.clear(), db.settings.clear()]);
     await historyRepo.upsert(last); // played once before the reload
+    await settingsRepo.set('resumeOnStart', true);
     await settingsRepo.set('resume', { video: last, positionSec: 125 });
     const loadsBefore = yt.state.loadArgs.length;
     const cuesBefore = yt.calls.cue;
@@ -917,6 +965,143 @@ describe('continue playing on reload', () => {
     expect(yt.state.muted).toBe(false);
     expect(ctx.player.note).toBe(null);
 
+    await act(async () => { root.unmount(); });
+    host.remove();
+  });
+});
+
+describe('nothing really playing, and no connection', () => {
+  const vid = (id, title) => ({ ...VIDEO, id: id.padEnd(11, 'o'), title });
+  async function open() {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <UiProvider><PlayerProvider><App /><Probe /></PlayerProvider></UiProvider>
+        </QueryClientProvider>,
+      );
+    });
+    return { host, close: async () => { await act(async () => { root.unmount(); }); host.remove(); } };
+  }
+
+  it('a pasted link plays when the last video only waits; it joins the queue while one plays', async () => {
+    const { historyRepo } = await import('@/features/history/historyRepo');
+    const { queueRepo } = await import('@/features/queue/queueRepo');
+    const last = vid('waits', 'Waiting');
+    await db.open();
+    await Promise.all([db.queue.clear(), db.history.clear(), db.settings.clear()]);
+    await historyRepo.upsert(last);
+    localStorage.setItem('calmplay-resume', JSON.stringify({ video: last, positionSec: 60 }));
+    const realFetch = globalThis.fetch; // the API knows every video asked for
+    globalThis.fetch = vi.fn(async (u) => ({
+      ok: true, status: 200, statusText: 'OK', headers: { get: () => null },
+      json: async () => ({ items: decodeURIComponent(String(u).split('ids=')[1] || '').split(',').filter(Boolean).map((id) => ({ ...VIDEO, id, title: `Pasted ${id}` })), notFound: [] }),
+    }));
+    const { close } = await open();
+    await until(() => ctx.player.status === 'cued', 'the last video to wait');
+    const paste = (id) => act(async () => {
+      const e = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(e, 'clipboardData', { value: { getData: () => `https://youtu.be/${id}` } });
+      document.body.dispatchEvent(e);
+    });
+    await paste('pastedlink1');
+    await until(() => ctx.player.current?.id === 'pastedlink1' && ctx.player.status === 'playing', 'the pasted link to play');
+    expect(ctx.ui.mainView).toBe('player');
+    await paste('pastedlink2');
+    await until(async () => (await queueRepo.all()).some((r) => r.videoId === 'pastedlink2'), 'the second one in the queue');
+    expect(ctx.player.current.id).toBe('pastedlink1');
+    await close();
+    globalThis.fetch = realFetch;
+  });
+
+  it('says so instead of loading for ever, and carries on by itself once back online', async () => {
+    await db.open();
+    await Promise.all([db.queue.clear(), db.history.clear(), db.settings.clear()]);
+    yt.state.offline = true;
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const { host, close } = await open();
+    await act(async () => { await ctx.player.playNow(vid('offline', 'Offline one')); });
+    await flush(2700); // FRAME_READY_OFFLINE_MS
+    expect(ctx.player.status).toBe('error');
+    const alert = host.querySelector('section[aria-label="Now playing"] [role="alert"]');
+    expect([...alert.querySelectorAll('button')].map((b) => b.textContent)).toContain('Try again');
+
+    yt.state.offline = false;
+    online.mockRestore();
+    const players = yt.calls.players;
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await until(() => ctx.player.status === 'playing', 'it to play once online');
+    expect(yt.calls.players).toBe(players + 1); // a new player: the one built offline never works
+    expect(yt.state.loaded.at(-1)).toBe('offline'.padEnd(11, 'o'));
+    expect(ctx.player.error).toBe(null);
+    await close();
+  });
+});
+
+describe('under the video on phones and tablets', () => {
+  it('Up next, Recent, More and the rail’s Queue button; Back closes the sheet', async () => {
+    const { queueRepo } = await import('@/features/queue/queueRepo');
+    const click = (el) => act(async () => { el.click(); });
+    const vid = (id, title) => ({ ...VIDEO, id: id.padEnd(11, 'u'), title });
+    await db.open();
+    await Promise.all(db.tables.map((t) => t.clear()));
+    await queueRepo.addMany([vid('ua', 'Under A'), vid('ub', 'Under B'), vid('uc', 'Under C')]);
+    await resizeTo(820, 1180); // a tablet held upright: the panel is a sheet here
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <UiProvider><PlayerProvider><App /><Probe /></PlayerProvider></UiProvider>
+        </QueryClientProvider>,
+      );
+    });
+    const [a] = await queueRepo.all();
+    await act(async () => { await ctx.player.playFromQueue(a.id); });
+    await until(() => ctx.player.status === 'playing', 'A to play');
+
+    const sheet = host.querySelector('.side-sheet');
+    const open = () => sheet.hasAttribute('data-open');
+    const upNext = host.querySelector('.up-next-main');
+    await until(() => upNext.textContent.includes('Under B'), 'the next video in the card');
+    expect(upNext.textContent).toContain('2 in queue');
+    expect(open()).toBe(false);
+    await click(upNext);
+    await until(open, 'the queue as a sheet');
+    expect(ctx.ui.panelView).toBe('queue');
+    await act(async () => { window.history.back(); });
+    await until(() => !open(), 'Back to close the sheet');
+    expect(ctx.ui.mainView).toBe('player'); // only the sheet
+
+    await click(host.querySelector('.up-next-recent'));
+    await until(() => open() && ctx.ui.panelView === 'recent', 'Recent as a sheet');
+    await act(async () => { ctx.ui.setSheetOpen(false); });
+
+    // Notes, then Queue: the queue has the sheet to itself (Notes stayed on top of it).
+    await click(host.querySelector('.np-notes'));
+    await until(() => host.querySelector('#notes-title'), 'Notes');
+    await act(async () => { ctx.ui.setSheetOpen(false); });
+    await click(host.querySelector('nav[data-rail] button[aria-label^="Queue"]'));
+    await until(open, 'the sheet from the rail');
+    expect(host.querySelector('#notes-title')).toBe(null);
+    await act(async () => { ctx.ui.setSheetOpen(false); });
+
+    // More: what's needed less often.
+    const more = host.querySelector('.np-more > button');
+    await click(more);
+    expect([...host.querySelectorAll('.np-more [role="menuitem"]')].map((m) => m.textContent)).toEqual(['Mini player', 'Copy link', 'Open on YouTube']);
+    await act(async () => { document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+    expect(host.querySelector('.np-more [role="menu"]')).toBe(null);
+    expect(ctx.ui.mainView).toBe('player'); // Esc closed only the menu
+    await click(more);
+    await click(host.querySelector('.np-more [role="menuitem"]'));
+    expect(ctx.ui.mainView).toBe('home');
+    expect(host.querySelector('[data-player-slot]').dataset.mode).toBe('mini');
+
+    await resizeTo(1024, 768);
     await act(async () => { root.unmount(); });
     host.remove();
   });
@@ -1499,6 +1684,52 @@ describe('chapters and "Mix for you"', () => {
     host.remove();
     globalThis.fetch = realFetch;
   }, 20_000);
+});
+
+describe('similar videos under the player', () => {
+  it('are the ones most like the video that plays, and change with it; Home keeps its own mix', async () => {
+    const { historyRepo } = await import('@/features/history/historyRepo');
+    const { queueRepo } = await import('@/features/queue/queueRepo');
+    const vid = (id, title, channelTitle) => ({ ...VIDEO, id: id.padEnd(11, 's'), title, channelTitle });
+    const YOGA = vid('yoga', 'Yoga for beginners', 'Calm Body');
+    const REACT = vid('react', 'React hooks explained', 'Dev Talks');
+    await db.open();
+    await Promise.all(db.tables.map((t) => t.clear()));
+    await settingsRepo.set('showSuggestions', true);
+    for (const v of [
+      YOGA, REACT, vid('yogab', 'Evening yoga stretch', 'Slow Flow'), vid('reactb', 'React state tutorial', 'Code School'),
+      vid('food', 'Street food in Delhi', 'Food Trip'), vid('rain', 'Rain sounds', 'Sleepy'),
+    ]) await historyRepo.upsert(v);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <UiProvider><PlayerProvider><App /><Probe /></PlayerProvider></UiProvider>
+        </QueryClientProvider>,
+      );
+    });
+    await until(() => host.querySelector('section[aria-label="Mix for you"] #mix-list'), 'the mix on Home');
+    const similar = () => host.querySelector('section[aria-label="Similar videos"]');
+    const cards = () => [...similar().querySelectorAll('#mix-list article')].map((a) => a.textContent);
+    expect(similar()).toBe(null);
+
+    await act(async () => { await ctx.player.playNow(YOGA); });
+    await until(() => similar() && cards()[0]?.includes('Evening yoga stretch'), 'the other yoga video on top');
+    expect(cards()[0]).toContain('Similar: Yoga');
+    expect(similar().querySelector('h2').textContent).toBe('Similar videos');
+    await act(async () => { await ctx.player.playNow(REACT); });
+    await until(() => cards()[0]?.includes('React state tutorial'), 'the other React video on top');
+    expect(cards()).toHaveLength(5); // everything but the one playing: similar first, then the mix
+    // queued: it leaves the list, the next one moves up
+    await act(async () => { await queueRepo.addMany([vid('reactb', 'React state tutorial', 'Code School')]); });
+    await until(() => !host.querySelector('#mix-list')?.textContent.includes('React state tutorial'), 'a queued video to leave the list');
+
+    await act(async () => { await settingsRepo.set('showSuggestions', false); });
+    await act(async () => { root.unmount(); });
+    host.remove();
+  });
 });
 
 describe('notes, stats and the phone gestures', () => {

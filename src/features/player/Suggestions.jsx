@@ -3,7 +3,6 @@ import { usePlayer } from '@/features/player/PlayerProvider';
 import { useSetting } from '@/features/settings/settingsRepo';
 import { useUi } from '@/features/ui/UiProvider';
 import { useQueue } from '@/features/queue/useQueue';
-import { useHistory } from '@/features/history/useHistory';
 import { useEndlessMix, MixCards, MixEmpty, MIN_MIX } from '@/features/mix/MixFeed';
 import { usePlaylistActions } from '@/features/playlists/usePlaylists';
 import { ChevronDownIcon, SparkIcon, PlayIcon, RefreshIcon } from '@/components/icons';
@@ -11,8 +10,9 @@ import { ChevronDownIcon, SparkIcon, PlayIcon, RefreshIcon } from '@/components/
 const PAGE = 12; // cards per page: the next page loads as you scroll near the end
 
 /**
- * "Mix for you", under the now-playing block, same width as the player — suggestions made on
- * this device from your history and playlists (features/mix). Folded by default: only a slim
+ * "Similar videos", under the now-playing block, same width as the player — recommendations for
+ * the video that's playing, made on this device from your history and playlists: the most similar
+ * on top, then your usual mix (features/mix; nothing like it → just "Mix for you"). Folded by default: only a slim
  * bar shows and the player keeps the space. Scroll / swipe down past the player (or click the
  * bar) and it opens; the player eases a little smaller (index.css reads data-suggestions) so the
  * first row of cards shows; the rest scrolls inside <main>, endlessly (MixFeed). Nothing to suggest
@@ -23,13 +23,13 @@ export default function Suggestions() {
   const { mainView, focusMode, openSave } = useUi();
   const [openSetting, setOpen] = useSetting('showSuggestions');
   const { add } = useQueue();
-  const { rows: history } = useHistory();
   const { playVideos } = usePlaylistActions();
   const ref = useRef(null);
   const open = !!openSetting || !current;
   const shown = mainView === 'player' && !focusMode;
-  const feed = useEndlessMix(PAGE, shown && open);
-  const { mix, refresh } = feed;
+  const feed = useEndlessMix(PAGE, shown && open, { similar: true, on: shown });
+  const { mix, refresh, alike, hasHistory } = feed;
+  const name = alike ? 'Similar videos' : 'Mix for you';
   const enough = !!mix && mix.length >= MIN_MIX;
   const visible = shown && enough;
 
@@ -62,18 +62,18 @@ export default function Suggestions() {
   if (!enough) {
     return (
       <section aria-label="Mix for you" className="player-fit player-fit-anim">
-        <MixEmpty hasHistory={history.length > 0} compact />
+        <MixEmpty hasHistory={hasHistory} compact />
       </section>
     );
   }
   const videos = mix.map((m) => m.video);
 
   return (
-    <section ref={ref} aria-label="Mix for you" data-suggestions={open ? 'open' : 'closed'} className="player-fit player-fit-anim flex flex-col gap-3">
+    <section ref={ref} aria-label={name} data-suggestions={open ? 'open' : 'closed'} className="player-fit player-fit-anim flex flex-col gap-3">
       {!open ? (
-        <button type="button" className="mix-bar" aria-expanded="false" aria-controls="mix-list" onClick={() => setOpen(true)} title="Show Mix for you (or scroll down)">
+        <button type="button" className="mix-bar" aria-expanded="false" aria-controls="mix-list" onClick={() => setOpen(true)} title={`Show ${name} (or scroll down)`}>
           <SparkIcon size={16} />
-          <span className="font-semibold text-ink">Mix for you</span>
+          <span className="font-semibold text-ink">{name}</span>
           <span className="hidden text-ink-muted sm:inline">· {mix.length} from your history</span>
           <ChevronDownIcon size={16} strokeWidth={2} />
         </button>
@@ -83,15 +83,15 @@ export default function Suggestions() {
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary-soft-ink"><SparkIcon size={17} /></span>
               <div className="min-w-0">
-                <h2 className="m-0 text-[15px] font-bold leading-tight">Mix for you</h2>
-                <p className="m-0 truncate text-xs text-ink-muted">Made on this device from your history and playlists</p>
+                <h2 className="m-0 text-[15px] font-bold leading-tight">{name}</h2>
+                <p className="m-0 truncate text-xs text-ink-muted">{alike ? 'Most like this one first — from your history and playlists' : 'Made on this device from your history and playlists'}</p>
               </div>
             </div>
             <div className="flex items-center gap-1.5">
               <button type="button" className="btn btn-primary h-9" onClick={() => playVideos(videos)}><PlayIcon size={15} />Play mix</button>
               <button type="button" className="ib ib-ghost ib-sec" style={{ '--size': '36px' }} onClick={refresh} aria-label="New mix" title="New mix"><RefreshIcon size={17} /></button>
               {current ? (
-                <button type="button" className="ib ib-ghost ib-sec" style={{ '--size': '36px' }} onClick={() => setOpen(false)} aria-expanded="true" aria-controls="mix-list" aria-label="Hide Mix for you" title="Hide — the player gets the space">
+                <button type="button" className="ib ib-ghost ib-sec" style={{ '--size': '36px' }} onClick={() => setOpen(false)} aria-expanded="true" aria-controls="mix-list" aria-label={`Hide ${name}`} title="Hide — the player gets the space">
                   <ChevronDownIcon size={18} className="rotate-180" />
                 </button>
               ) : null}

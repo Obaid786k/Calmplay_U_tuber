@@ -59,13 +59,16 @@ async function expandPlaylists(items, playlistIds) {
 
 /**
  * Paste-to-play. Video links and playlist links (youtube.com/playlist?list=…). mode:
- *  'auto'  — nothing loaded: 1st video plays, rest queue; something loaded: all queue
+ *  'auto'  — nothing on: 1st video plays, rest queue; something on (playing or paused): all queue
  *  'play'  — 1st video plays now, rest queue
  *  'queue' — everything goes to the queue
  * @returns {Promise<{ ok: boolean, played?: boolean, message?: string }>} message is an inline error for the input
  */
 export function useAddLinks() {
-  const { current, playNow } = usePlayer();
+  const { current, status, playNow } = usePlayer();
+  // Nothing is on: no video, or one that's only standing there — ready where you left off after
+  // opening the app, finished, or failed. A pasted link plays then.
+  const nothingOn = !current || ['idle', 'cued', 'ended', 'error'].includes(status);
   const { setView } = useUi();
 
   return useCallback(async (text, mode = 'auto') => {
@@ -73,7 +76,7 @@ export function useAddLinks() {
     if (!links.length && !playlistIds.length) return { ok: false, message: "That doesn't look like a YouTube video link." };
     if (truncated) notify.warning(`Only the first ${MAX_LINKS_PER_PASTE} links were used`, { id: 'too-many' });
 
-    if (!playlistIds.length && links.length === 1 && current?.id === links[0].videoId && mode !== 'queue') {
+    if (!playlistIds.length && links.length === 1 && current?.id === links[0].videoId && mode !== 'queue' && !nothingOn) {
       notify.info('Already playing', { id: 'already-playing' });
       return { ok: true };
     }
@@ -99,7 +102,7 @@ export function useAddLinks() {
       return { ok: false };
     }
 
-    const shouldPlay = mode === 'play' || (mode === 'auto' && !current);
+    const shouldPlay = mode === 'play' || (mode === 'auto' && nothingOn);
     const toPlay = shouldPlay ? videos[0] : null;
     const toQueue = (shouldPlay ? videos.slice(1) : videos).filter((v) => v.id !== current?.id && v.id !== toPlay?.id);
 
@@ -142,5 +145,5 @@ export function useAddLinks() {
     else if (toPlay && skipped) notify.warning(`${skipped} link${skipped > 1 ? 's' : ''} skipped`, { id: 'added' });
 
     return { ok: true, played: !!toPlay };
-  }, [current, playNow, setView]);
+  }, [current, nothingOn, playNow, setView]);
 }

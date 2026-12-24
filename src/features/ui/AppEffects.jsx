@@ -111,7 +111,7 @@ export function ShareHandler() {
     done.current = true;
     const initial = window.location.search;
     if (SHARED_TEXT) {
-      window.history.replaceState(null, '', '/');
+      window.history.replaceState(window.history.state, '', '/');
       playShared(addRef.current, SHARED_TEXT);
     }
     // Launches while the app is open (and, on some browsers, this first launch once more).

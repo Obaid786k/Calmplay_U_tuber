@@ -25,12 +25,13 @@ function scrollerOf(el, sheet) {
 }
 
 /**
- * Holds the side panel (queue, recent, search results, chapters, notes). From tablet up it's the
- * normal column / block — nothing here changes it. On phones (CSS, below SHEET.breakpoint) it's a
- * bottom sheet like YouTube's "Up next": opened from the bottom bar (Queue) or by anything that
- * shows the panel, closed by dragging it down, tapping outside, Esc or Back.
+ * Holds the side panel (queue, recent, search results, chapters, notes). From SHEET.breakpoint up
+ * it's the column beside the player — nothing here changes it. On phones and tablets (CSS, below
+ * it) it's a bottom sheet like YouTube's "Up next": opened by Queue in the bottom bar / rail, the
+ * "Up next" card under the video or anything else that shows the panel, closed by dragging it
+ * down, tapping outside, Esc or Back (features/ui/backStack.js).
  *
- * Dragging (phones): a finger anywhere on the sheet pulls it down — on the handle and the tabs
+ * Dragging: a finger anywhere on the sheet pulls it down — on the handle and the tabs
  * at once, on a list once that list is scrolled to its top (otherwise the list scrolls, as usual).
  * The sheet follows the finger directly (style, no re-render per frame), so it stays smooth.
  */
@@ -42,42 +43,29 @@ export default function SideSheet({ hiddenOnDesktop, children }) {
   const openRef = useRef(sheetOpen);
   openRef.current = sheetOpen;
 
-  const isPhone = () => window.innerWidth < SHEET.breakpoint;
+  const isSheet = () => window.innerWidth < SHEET.breakpoint;
   const close = () => setSheetOpen(false);
   // Live: a tablet's floating / split window can be made bigger or smaller at any time.
-  const [phone, setPhone] = useState(isPhone);
+  const [asSheet, setAsSheet] = useState(isSheet);
   useEffect(() => {
-    const onResize = () => setPhone(isPhone());
+    const onResize = () => setAsSheet(isSheet());
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The window grew past phone size while the sheet was open: there's no sheet up there (the panel
-  // sits beside the player), so close it — which also lets go of the page and the Back entry below.
+  // The window grew past that size while the sheet was open: there's no sheet up there (the panel
+  // sits beside the player), so close it — which also lets go of the page below.
   // Without this the page behind stayed locked (no scrolling) after making the window bigger.
   useEffect(() => {
-    if (sheetOpen && !phone) setSheetOpen(false);
-  }, [sheetOpen, phone, setSheetOpen]);
+    if (sheetOpen && !asSheet) setSheetOpen(false);
+  }, [sheetOpen, asSheet, setSheetOpen]);
 
-  // Phones: the Back gesture / button closes the sheet instead of leaving the app.
-  useEffect(() => {
-    if (!sheetOpen || !phone) return undefined;
-    let popped = false;
-    const onPop = () => { popped = true; setSheetOpen(false); };
-    try { history.pushState({ calmplaySheet: true }, ''); } catch { return undefined; }
-    window.addEventListener('popstate', onPop);
-    return () => {
-      window.removeEventListener('popstate', onPop);
-      if (!popped && history.state?.calmplaySheet) { try { history.back(); } catch { /* ignore */ } }
-    };
-  }, [sheetOpen, phone, setSheetOpen]);
-
-  // Phones: while the sheet is open the page behind it stays put — no scroll, no pull-to-refresh.
+  // While the sheet is open the page behind it stays put — no scroll, no pull-to-refresh.
   // That's what lets the touch listeners below be passive: the browser never waits for us before
   // it scrolls a list, so a finger on the sheet never "sticks" for a moment.
   // (The page scrolls in an inner column, not <html>: every scrolling ancestor is held.)
   useEffect(() => {
-    if (!sheetOpen || !phone) return undefined;
+    if (!sheetOpen || !asSheet) return undefined;
     const held = [document.documentElement];
     for (let n = sheetRef.current?.parentElement; n && n !== document.documentElement; n = n.parentElement) {
       const oy = getComputedStyle(n).overflowY;
@@ -86,7 +74,7 @@ export default function SideSheet({ hiddenOnDesktop, children }) {
     const before = held.map((n) => [n.style.overflow, n.style.overscrollBehaviorY]);
     held.forEach((n) => { n.style.overflow = 'hidden'; n.style.overscrollBehaviorY = 'none'; });
     return () => held.forEach((n, i) => { [n.style.overflow, n.style.overscrollBehaviorY] = before[i]; });
-  }, [sheetOpen, phone]);
+  }, [sheetOpen, asSheet]);
 
   // ---- following the finger / mouse ----
   // At most one style write per frame (the newest position wins): smooth even when the phone is busy.
@@ -154,7 +142,7 @@ export default function SideSheet({ hiddenOnDesktop, children }) {
       t = null;
       const p0 = e.touches[0];
       touch = { x: p0.clientX, y: p0.clientY, moved: false };
-      if (!openRef.current || !isPhone() || e.touches.length !== 1 || e.target.closest?.(NOT_A_SHEET_DRAG)) return;
+      if (!openRef.current || !isSheet() || e.touches.length !== 1 || e.target.closest?.(NOT_A_SHEET_DRAG)) return;
       moved.current = false;
       const scroller = scrollerOf(e.target, sheet);
       t = { x: p0.clientX, y: p0.clientY, scroller, top: scroller ? scroller.scrollTop : 0, on: false, samples: [] };

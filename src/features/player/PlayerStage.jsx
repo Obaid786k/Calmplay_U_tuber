@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePlayer, isPlayingStatus } from '@/features/player/PlayerProvider';
-import { MINI_PLAYER as M } from '@/config/app';
+import { MINI_PLAYER as M, VIDEO_MENU_HOLD_MS } from '@/config/app';
+import { onVideoClick } from '@/features/player/videoClicks';
 import { usePlaybackClock } from '@/features/player/usePlaybackClock';
 import { WaveIcon } from '@/components/icons';
 import { useUi } from '@/features/ui/UiProvider';
@@ -105,8 +106,9 @@ function FullscreenProgress() {
 const touchScreen = () => !!window.matchMedia?.('(pointer: coarse)').matches;
 
 /**
- * Touch screens in full screen, like YouTube: swipe down from the top edge to leave it. The
- * picture follows the finger a little; Back and YouTube's own button still work too.
+ * Touch screens in full screen, like YouTube: swipe down from the middle of the top edge to leave
+ * it (only the middle: YouTube's ⚙ and CC are in the corner). The picture follows the finger a
+ * little; Back and YouTube's own button still work too.
  */
 function FullscreenGrip({ stageRef }) {
   const g = useRef(null);
@@ -146,7 +148,8 @@ function FullscreenGrip({ stageRef }) {
  * in full screen = leave it. The video is YouTube's frame, so a finger on it never reaches us;
  * this see-through layer catches it instead — but only while the video plays and YouTube's own
  * controls have hidden (a while after the last touch on the video). Taps belong to YouTube: a tap
- * here moves the layer away at once, so the next tap shows YouTube's controls.
+ * here moves the layer away at once, so the next tap shows YouTube's controls. It stays away while
+ * YouTube's ⚙ menu may be open (videoClicks.js), and never covers the top edge, where ⚙ and CC are.
  */
 function VideoSwipe({ stageRef, fullscreen }) {
   const { status, toggleFullscreen } = usePlayer();
@@ -158,17 +161,20 @@ function VideoSwipe({ stageRef, fullscreen }) {
 
   // Every touch on the video (YouTube's frame takes focus: the window blurs) starts the wait again.
   useEffect(() => {
-    const rest = () => {
+    const waitFor = (ms) => {
       setArmed(false);
       clearTimeout(timer.current);
-      if (playing) timer.current = setTimeout(() => setArmed(true), M.videoSwipeIdleMs);
+      if (playing) timer.current = setTimeout(() => setArmed(true), ms);
     };
+    const rest = () => waitFor(M.videoSwipeIdleMs);
     rest();
     window.addEventListener('blur', rest);
+    const offVideoClick = onVideoClick(({ menu }) => { if (menu) waitFor(VIDEO_MENU_HOLD_MS); });
     restRef.current = rest;
     return () => {
       clearTimeout(timer.current);
       window.removeEventListener('blur', rest);
+      offVideoClick();
     };
   }, [playing]);
 

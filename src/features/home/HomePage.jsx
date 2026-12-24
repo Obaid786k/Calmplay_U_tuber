@@ -24,16 +24,15 @@ export default function HomePage() {
   const { setView, openPlaylist, openLibrary, openSave } = useUi();
   const { current, status, playNow, playFromQueue, queueRowId } = usePlayer();
   const { rows: queue, add } = useQueue();
-  const { rows: history, loading: historyLoading } = useHistory();
+  const { rows: recent, loading: historyLoading } = useHistory({ latest: RECENT_CARDS });
   const lists = usePlaylistSummaries() ?? [];
   const { playVideos } = usePlaylistActions();
-  const feed = useEndlessMix(MIX_PAGE);
+  const feed = useEndlessMix(MIX_PAGE, true, { keep: 'home' }); // back to Home: where you were, not at its top
   const { mix, refresh } = feed;
   const playing = status === 'playing';
 
   const upNext = queue.filter((r) => r.id !== queueRowId).slice(0, QUEUE_CARDS);
-  const recent = history.slice(0, RECENT_CARDS);
-  const brandNew = !historyLoading && !history.length && !queue.length && !lists.length;
+  const brandNew = !historyLoading && !recent.length && !queue.length && !lists.length;
   const focusSearch = () => document.getElementById('search-input')?.focus();
 
   return (
@@ -131,7 +130,7 @@ export default function HomePage() {
           ) : mix.length >= MIN_MIX ? (
             <MixCards feed={feed} onPlay={playNow} onSave={(v) => openSave([v])} onAdd={(v) => add([v])} />
           ) : (
-            <MixEmpty hasHistory={history.length > 0} />
+            <MixEmpty hasHistory={recent.length > 0} />
           )}
         </section>
       ) : null}

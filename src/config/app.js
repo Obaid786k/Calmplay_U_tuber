@@ -27,6 +27,9 @@ export const DETAILS_REFRESH_AFTER_DAYS = 25; // refresh a little early, so noth
 export const SEARCHES_KEEP_DAYS = 30;          // recent searches (your own words) still expire
 export const RECENT_SEARCHES_MAX = 10;
 export const RECENT_PLAYED_MAX = 20; // rows in the panel's "Recent" tab
+// Suggestions (Similar videos, Mix for you) look at this many of the latest videos in your history, so
+// they stay quick however long it gets. Older ones stay in History; only the suggestions skip them.
+export const MIX_HISTORY_MAX = 10_000;
 export const SEARCH_MIN_CHARS = 2;
 export const RESUME_SAVE_EVERY_MS = 5_000;
 export const RESUME_MIN_SECONDS = 10;
@@ -88,6 +91,9 @@ export const FOCUS_ARM_MS = 400;
 // To YouTube the mouse has left the player, so its own control bar (the red progress line) hides
 // sooner than its built-in ~3 s. Any move brings it back (useFocusChrome).
 export const FOCUS_RELEASE_MS = 200;
+// …but not after a click that may have opened YouTube's own ⚙ menu: until this long after the last
+// click in the video, clicks there are all YouTube's (features/player/videoClicks.js).
+export const VIDEO_MENU_HOLD_MS = 20_000;
 
 // Floating mini player (shown while the History or Settings page is open).
 export const MINI_PLAYER = {
@@ -95,6 +101,7 @@ export const MINI_PLAYER = {
   phoneWidthVw: 0.6,      // 60vw below it
   phoneBreakpoint: 768,
   barHeight: 36,          // drag bar above the video
+  barHeightTouch: 44,     // …on touch screens (its buttons are 40px there)
   margin: 24,             // default distance from the right / bottom edge
   phoneNavGap: 12,        // phones: gap above the bottom nav bar
   edgeGap: 12,            // dragging keeps the whole player this far inside the window
@@ -112,9 +119,9 @@ export const MINI_PLAYER = {
   videoSwipePx: 50,       // swipe this far…
 };
 
-// Phones: the side panel (queue, recent, chapters, notes) is a bottom sheet.
+// Phones and tablets: the side panel (queue, recent, chapters, notes) is a bottom sheet.
 export const SHEET = {
-  breakpoint: 768,        // below this width (same as the bottom nav)
+  breakpoint: 1024,       // below this width (from here up it's a column beside the player; same as index.css)
   closePx: 110,           // drag the handle down this far to close it…
   closeSpeed: 0.6,        // …or flick it (px per ms)
 };
@@ -125,8 +132,8 @@ export const DEFAULT_SETTINGS = {
   autoplayNext: true,
   queueAddMode: 'next', // next = added videos go to the top (under the playing one; newest plays next) | end = at the end
   backgroundPlay: true, // keep the queue going while the tab is hidden / minimised
-  showSuggestions: false, // "Mix for you" opened under the player; closed = bigger player
-  resumeOnStart: true,    // on reload, the last video carries on playing from where it was
+  showSuggestions: false, // "Similar videos" opened under the player; closed = bigger player
+  resumeOnStart: false,   // reopening: the last video waits, ready where it was (on = it plays by itself, using data)
   confirmBeforeReload: false, // installed app only: ask "Reload?" before it reloads / closes while a video is on
   pullToRefresh: false,   // installed app only: pulling the page down from the top reloads it (off = never)
   loopQueue: false,

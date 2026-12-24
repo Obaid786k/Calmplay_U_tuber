@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { HomeIcon, LibraryIcon, SettingsIcon, UserIcon, ChartIcon, QueueListIcon } from '@/components/icons';
 import { useQueue } from '@/features/queue/useQueue';
 import { useUi } from '@/features/ui/UiProvider';
@@ -37,19 +38,43 @@ function useNav() {
   return { isActive, go };
 }
 
-/** Slim left rail: Home · Library · Stats · Settings, profile at the bottom. */
+/** The Queue button of the phone bar and the tablet rail: the side panel as a bottom sheet. */
+function useQueueSheet() {
+  const { sheetOpen, setSheetOpen, setView, panelView } = useUi();
+  const { rows } = useQueue();
+  const toggle = () => {
+    if (sheetOpen) { setSheetOpen(false); return; }
+    setView(panelView === 'search' ? 'search' : 'queue'); // keep the search results
+  };
+  return { sheetOpen, toggle, count: rows.length, label: `Queue${rows.length ? ` (${rows.length})` : ''}` };
+}
+const QueueCount = ({ count }) => (count ? <span aria-hidden="true" className="nav-count">{count > 99 ? '99+' : count}</span> : null);
+
+/**
+ * Slim left rail: Home · Library · Stats · Settings, profile at the bottom. Tablets also get Queue
+ * (second, as on phones): there's no room for the panel beside the player, so it opens as a sheet.
+ */
 export default function Rail() {
   const { isActive, go } = useNav();
+  const queue = useQueueSheet();
   const [name] = useSetting('displayName');
   const month = useMonthCount();
 
   return (
     <nav aria-label="Main" data-rail className="hidden w-[72px] shrink-0 flex-col items-center gap-1.5 border-r border-line bg-panel px-2 pb-4 pt-3.5 md:flex">
       {ITEMS.map(({ id, label, Icon, title }) => (
-        <button key={id} type="button" className="rail-item" aria-current={isActive(id)} title={title} onClick={() => go(id)}>
-          <span className="nav-ind"><Icon size={20} />{id === 'settings' ? <UpdateDot /> : null}</span>
-          {label}
-        </button>
+        <Fragment key={id}>
+          <button type="button" className="rail-item" aria-current={isActive(id) && !queue.sheetOpen} title={title} onClick={() => go(id)}>
+            <span className="nav-ind"><Icon size={20} />{id === 'settings' ? <UpdateDot /> : null}</span>
+            {label}
+          </button>
+          {id === 'home' ? (
+            <button type="button" className="rail-item lg:hidden" aria-current={queue.sheetOpen} aria-expanded={queue.sheetOpen} aria-label={queue.label} title="Queue" onClick={queue.toggle}>
+              <span className="nav-ind"><QueueListIcon size={20} /><QueueCount count={queue.count} /></span>
+              Queue
+            </button>
+          ) : null}
+        </Fragment>
       ))}
       <div className="flex-1" />
       <button
@@ -71,13 +96,7 @@ export default function Rail() {
  */
 export function BottomNav() {
   const { isActive, go } = useNav();
-  const { sheetOpen, setSheetOpen, setView, panelView } = useUi();
-  const { rows } = useQueue();
-  const openQueue = () => {
-    if (sheetOpen) { setSheetOpen(false); return; }
-    if (panelView === 'search') setSheetOpen(true); // keep the search results
-    else setView('queue');
-  };
+  const { sheetOpen, toggle, count, label: queueLabel } = useQueueSheet();
   const [first, ...rest] = ITEMS;
   const item = ({ id, label, Icon }) => (
     <button key={id} type="button" className="rail-item min-w-0 flex-1" aria-current={isActive(id) && !sheetOpen} onClick={() => go(id)}>
@@ -88,10 +107,10 @@ export function BottomNav() {
   return (
     <nav aria-label="Main" data-bottom-nav className="flex shrink-0 justify-around gap-1 border-t border-line bg-panel px-2 pb-[max(env(safe-area-inset-bottom),6px)] pt-1.5 md:hidden">
       {item(first)}
-      <button type="button" className="rail-item relative min-w-0 flex-1" aria-current={sheetOpen} aria-expanded={sheetOpen} onClick={openQueue} aria-label={`Queue${rows.length ? ` (${rows.length})` : ''}`}>
+      <button type="button" className="rail-item relative min-w-0 flex-1" aria-current={sheetOpen} aria-expanded={sheetOpen} onClick={toggle} aria-label={queueLabel}>
         <span className="nav-ind">
           <QueueListIcon size={22} />
-          {rows.length ? <span aria-hidden="true" className="nav-count">{rows.length > 99 ? '99+' : rows.length}</span> : null}
+          <QueueCount count={count} />
         </span>
         Queue
       </button>

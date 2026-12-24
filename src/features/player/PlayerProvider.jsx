@@ -6,6 +6,8 @@ import { historyRepo, historyRowToVideo } from '@/features/history/historyRepo';
 import { settingsRepo, useSettings } from '@/features/settings/settingsRepo';
 import { describePlayerError } from '@/features/player/playerErrors';
 import { resumeStore } from '@/features/player/resumeStore';
+import { useStreamQuality } from '@/features/player/streamQuality';
+import { reportVideoClick } from '@/features/player/videoClicks';
 import { usePlayerControls, showCaptions, hideCaptions } from '@/features/player/usePlayerControls';
 import { useMediaSession } from '@/features/player/useMediaSession';
 import { primeKeepAlive, keepAwake } from '@/features/player/audioKeepAlive';
@@ -23,6 +25,10 @@ const BACK_STACK_MAX = 50;
 // A video we asked to play that still hasn't started after this long is treated like a hiccup
 // (one retry, then move on). Only checked while the tab is visible — see armStallCheck.
 const STALL_MS = 12_000;
+// YouTube's frame itself (not a video) never got ready: say so after this long, with "Try again" —
+// it may still come on a very slow connection, and then it just plays. Offline: almost at once.
+const FRAME_READY_MS = 20_000;
+const FRAME_READY_OFFLINE_MS = 2500;
 // A playback hiccup this close to the end counts as the end (see handleError).
 const END_GRACE_S = 5;
 // Captions: the setting is applied again this long after a video starts / the setting changes,
@@ -117,6 +123,20 @@ export function PlayerProvider({ children }) {
 
   const controls = usePlayerControls({ ytRef, readyRef, currentRef, stageRef, speedRef, mutedForAutoplayRef });
 
+  // The quality YouTube really streams in (it can only be chosen in the video's own ⚙ menu), and a
+  // heads-up when a video starts far above the low quality you were watching in (streamQuality.js).
+  const quality = useStreamQuality({
+    ytRef,
+    onWentUp: (last, now) => {
+      const detail = `You were watching in ${last}p. To save data, set it again in the video: ⚙ → Quality.`;
+      setNote((n) => n ?? { kind: 'quality', text: `YouTube is back to ${now}p. ${detail}` });
+      const view = uiRef.current; // the note sits under the player: elsewhere (Home, cinema mode) say it here
+      if (view && (view.mainView !== 'player' || view.focusMode)) notify.warning(`YouTube is back to ${now}p`, { detail, id: 'quality' });
+    },
+    onLowered: () => setNote((n) => (n?.kind === 'quality' ? null : n)), // set low again: said and done
+  });
+  const { reset: resetQuality, started: qualityStarted, changed: qualityChanged } = quality;
+
   // ---------- low-level: talk to the iframe ----------
   const applyRequest = useCallback(() => {
     const req = requestRef.current;
@@ -163,7 +183,27 @@ export function PlayerProvider({ children }) {
     try { ytRef.current?.playVideo?.(); } catch { /* not ready */ }
   }, []);
 
+  const frameTimerRef = useRef(0);
+  const frameLateRef = useRef(false); // built, but not ready in time: replace it rather than wait on
+  const frameFailed = useCallback(() => {
+    wantPlayingRef.current = false;
+    setStatus('error');
+    setErr({ code: 'YT_API_LOAD_FAILED', ...describePlayerError('YT_API_LOAD_FAILED') });
+  }, [setErr, setStatus]);
+  /** A frame that never got ready (made offline, or the connection dropped while it loaded) is dead
+   *  for good: nothing can be sent to it, whatever is played next. Out with it. */
+  const dropDeadFrame = useCallback(() => {
+    clearTimeout(frameTimerRef.current);
+    frameLateRef.current = false;
+    const dead = ytRef.current;
+    if (!dead || readyRef.current) return;
+    ytRef.current = null;
+    try { dead.destroy?.(); } catch { /* it never started */ }
+    hostRef.current?.replaceChildren();
+  }, []);
+
   const ensurePlayer = useCallback(async () => {
+    if (frameLateRef.current) dropDeadFrame();
     if (ytRef.current || !hostRef.current) return;
     try {
       const YT = await loadYouTubeIframeApi();
@@ -171,6 +211,12 @@ export function PlayerProvider({ children }) {
       // The API replaces the node it is given, so hand it a child React doesn't own.
       const mount = document.createElement('div');
       hostRef.current.replaceChildren(mount);
+      clearTimeout(frameTimerRef.current);
+      frameTimerRef.current = setTimeout(() => {
+        if (readyRef.current || !ytRef.current) return;
+        frameLateRef.current = true;
+        if (requestRef.current) frameFailed();
+      }, navigator.onLine === false ? FRAME_READY_OFFLINE_MS : FRAME_READY_MS);
       ytRef.current = new YT.Player(mount, {
         host: PLAYER_HOST,
         width: '100%',
@@ -184,21 +230,44 @@ export function PlayerProvider({ children }) {
           hl: (navigator.language || 'en').split('-')[0],
         },
         events: {
-          onReady: () => { readyRef.current = true; applyRequest(); },
+          onReady: () => {
+            clearTimeout(frameTimerRef.current);
+            frameLateRef.current = false;
+            readyRef.current = true;
+            if (errorRef.current?.code === 'YT_API_LOAD_FAILED') { // late, but here: carry on
+              setErr(null);
+              setStatus(requestRef.current?.mode === 'cue' ? 'cued' : 'loading');
+            }
+            applyRequest();
+          },
           onStateChange: (e) => handleStateRef.current(e.data),
           onError: (e) => handleErrorRef.current(e.data),
           onAutoplayBlocked: () => handleAutoplayBlockedRef.current(),
           // Speed changed in YouTube's own ⚙ menu: remember it too, so Shift + arrows step on
           // from there and the next video keeps it.
+          onPlaybackQualityChange: (e) => qualityChanged(e.data),
           onPlaybackRateChange: (e) => { if (typeof e.data === 'number' && e.data > 0) speedRef.current = e.data; },
         },
       });
     } catch {
-      wantPlayingRef.current = false;
-      setStatus('error');
-      setErr({ code: 'YT_API_LOAD_FAILED', ...describePlayerError('YT_API_LOAD_FAILED') });
+      frameFailed();
     }
-  }, [applyRequest, setErr, setStatus]);
+  }, [applyRequest, setErr, setStatus, qualityChanged, dropDeadFrame, frameFailed]);
+
+  // Back online with a video waiting for a player that never loaded: build a new one and go on with
+  // that video by itself. (A player that was ready before recovers on its own.)
+  useEffect(() => {
+    const onOnline = () => {
+      const req = requestRef.current;
+      if (!req || readyRef.current) return;
+      dropDeadFrame();
+      setErr(null);
+      setStatus(req.mode === 'cue' ? 'cued' : 'loading');
+      ensurePlayer();
+    };
+    window.addEventListener('online', onOnline);
+    return () => { window.removeEventListener('online', onOnline); clearTimeout(frameTimerRef.current); };
+  }, [dropDeadFrame, ensurePlayer, setErr, setStatus]);
 
   // Fetch YouTube's player script once the page is idle, not when the first video is asked for:
   // on a phone that load (two scripts, one after the other) was part of every "first video is slow".
@@ -249,10 +318,11 @@ export function PlayerProvider({ children }) {
 
     // quiet: continuing on reload — not a new play for History.
     requestRef.current = { video, mode, auto, token, retry, quiet };
+    resetQuality();
     setStatus(mode === 'cue' ? 'cued' : 'loading');
     if (ytRef.current && readyRef.current) applyRequest();
     else ensurePlayer();
-  }, [applyRequest, ensurePlayer, setErr, setStatus]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [applyRequest, ensurePlayer, setErr, setStatus, resetQuality]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * Play a video directly (Recent, History, search, Popular, a pasted link). It goes on TOP of
@@ -552,6 +622,7 @@ export function PlayerProvider({ children }) {
       setNote((n) => (n?.kind === 'info' || n?.kind === 'resume' || n?.kind === 'sleep' ? null : n));
       if (req && loggedTokenRef.current !== req.token) {
         loggedTokenRef.current = req.token;
+        qualityStarted();
         const yt = ytRef.current;
         const duration = Math.round(yt?.getDuration?.() || 0);
         let video = req.video;
@@ -719,16 +790,19 @@ export function PlayerProvider({ children }) {
       // Opened via "Share → Calmplay" with a video link: that video wins over resume.
       if (looksLikeLink(SHARED_TEXT) || !r?.video || currentRef.current) return;
       const video = { ...r.video, startSeconds: r.positionSec };
-      if (settingsRef.current.resumeOnStart === false) {
-        start(video, { mode: 'cue' });
-        setNote({ kind: 'resume', text: 'Resume where you left off. Press play to continue.' });
-        return;
-      }
-      // Carry on playing, shown in the queue as "Playing" like anything else that plays (in its row
-      // if it's queued, otherwise on top). Not counted as a new play. If the browser blocks sound on
-      // a fresh page load, handleAutoplayBlocked plays it muted until the first click / key press.
+      // In the queue like anything else that plays (in its row if it's queued, otherwise on top),
+      // and not counted as a new play.
       const row = await queueRepo.findByVideoId(video.id);
       const queueRow = row ? { id: row.id, position: row.position } : await queueRepo.putOnTop(video);
+      // Ready at the same place, waiting for play: opening the app streams nothing (no video data)
+      // until you ask for it. Always so with the phone's Data Saver on.
+      if (!settingsRef.current.resumeOnStart || navigator.connection?.saveData) {
+        start(video, { mode: 'cue', queueRow, quiet: true });
+        setNote({ kind: 'resume', text: 'Ready where you left off. Press play to continue.' });
+        return;
+      }
+      // "Continue playing on reload" on: carry on right away. If the browser blocks sound on a fresh
+      // page load, handleAutoplayBlocked plays it muted until the first click / key press.
       start(video, { mode: 'play', queueRow, quiet: true });
     })();
   }, [loaded, start]);
@@ -775,6 +849,7 @@ export function PlayerProvider({ children }) {
       const active = document.activeElement;
       const stage = stageRef.current;
       if (active?.tagName !== 'IFRAME' || !stage?.contains(active)) return;
+      reportVideoClick(); // its ⚙ menu may be open now: nothing of ours takes the next click
       restoreSound(); // clicking the video counts as "first touch" too
       stage.focus({ preventScroll: true });
     };
@@ -828,7 +903,7 @@ export function PlayerProvider({ children }) {
   }, []);
 
   const value = useMemo(() => ({
-    current, status, error, note, pendingAdvance, queueRow, queueRowId, sleep,
+    current, status, error, note, quality: quality.height, pendingAdvance, queueRow, queueRowId, sleep,
     hostRef, stageRef,
     playNow, playNext, playPrevious, playFromQueue, retry, togglePlay, pause, setSleepTimer, toggleCaptions, getTimes,
     ...controls,
@@ -846,10 +921,11 @@ export function PlayerProvider({ children }) {
       historyCursorRef.current = null;
       visitedBackRef.current = new Set();
       setSleep(null);
+      resetQuality();
       setCurrent(null); setStatus('idle'); setError(null); setNote(null); setPendingAdvance(false);
       try { ytRef.current?.stopVideo?.(); } catch { /* */ }
     },
-  }), [current, status, error, note, pendingAdvance, queueRow, queueRowId, sleep, playNow, playNext, playPrevious, playFromQueue, retry, togglePlay, pause, setSleepTimer, toggleCaptions, getTimes, controls, setSleep, setStatus]);
+  }), [current, status, error, note, quality.height, pendingAdvance, queueRow, queueRowId, sleep, playNow, playNext, playPrevious, playFromQueue, retry, togglePlay, pause, setSleepTimer, toggleCaptions, getTimes, controls, setSleep, setStatus, resetQuality]);
 
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
 }

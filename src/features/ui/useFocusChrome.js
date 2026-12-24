@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { FOCUS_ARM_MS, FOCUS_IDLE_MS, FOCUS_RELEASE_MS } from '@/config/app';
+import { FOCUS_ARM_MS, FOCUS_IDLE_MS, FOCUS_RELEASE_MS, VIDEO_MENU_HOLD_MS } from '@/config/app';
+import { onVideoClick } from '@/features/player/videoClicks';
 
 /**
  * The mouse and the video frame, everywhere (normal view, cinema mode, full screen, mini player):
@@ -14,10 +15,15 @@ import { FOCUS_ARM_MS, FOCUS_IDLE_MS, FOCUS_RELEASE_MS } from '@/config/app';
  *   come up a little (<html data-cinema-paused>).
  *
  * States on <html data-chrome>:  (none) shown · "armed" · "idle"
- * While armed or idle, a click on the video is still a click on the video: it plays / pauses —
- * except near its top / bottom edge (a mouse click), where YouTube's buttons live: that click
- * only brings its bar back, so a resting mouse never pauses by mistake. And a mouse last seen on
- * that edge isn't let go of at all, so its next click reaches YouTube's button (CC, settings…).
+ * While armed or idle, a mouse click on the video is still a click on the video: it plays / pauses.
+ * A tap only wakes the screen, as in every other view (the next one is YouTube's).
+ *
+ * YouTube's own buttons (⚙, CC, mute, full screen — along the top / bottom edge) always work:
+ * · While the mouse moves inside the frame we can't see where it is. The moment the frame lets go,
+ *   the browser tells us (pointerover): over that edge the frame gets it straight back, so a mouse
+ *   resting on ⚙ keeps it and the click opens the menu.
+ * · After a click in the video its ⚙ menu may be open, anywhere on the picture: nothing is let go
+ *   of for VIDEO_MENU_HOLD_MS — "Quality" used to pause the video instead (see videoClicks.js).
  *
  * @param {boolean} focusMode cinema mode on
  * @param {() => void} togglePlay
@@ -50,6 +56,7 @@ export function useFocusChrome(focusMode, togglePlay, { hold = false, hideAfter 
     let armTimer = 0;
     let mouse = false; // the last pointer was a mouse
     let onBar = false; // …and it was last seen on YouTube's bar (the video's top / bottom edge)
+    let heldUntil = 0; // YouTube's menu may be open until then
     const set = (next) => {
       state = next;
       if (next === 'shown') delete root.dataset.chrome; else root.dataset.chrome = next;
@@ -58,6 +65,8 @@ export function useFocusChrome(focusMode, togglePlay, { hold = false, hideAfter 
     const schedule = () => {
       clearTimeout(idleTimer);
       clearTimeout(armTimer);
+      const held = heldUntil - performance.now();
+      if (held > 0) { armTimer = setTimeout(schedule, held); return; }
       // A mouse resting on YouTube's bar keeps the frame: a click there must reach its buttons
       // (CC, settings, seek…), never be taken by us. Nothing hides while it's there.
       if (mouse && onBar) return;
@@ -89,13 +98,26 @@ export function useFocusChrome(focusMode, togglePlay, { hold = false, hideAfter 
     const onYouTubeBar = (e, stage) => {
       if (e.pointerType !== 'mouse') return false;
       const r = stage.getBoundingClientRect();
-      const edge = Math.min(64, r.height * 0.2);
+      const edge = Math.min(64, r.height * 0.3);
       return e.clientY < r.top + edge || e.clientY > r.bottom - edge;
     };
+    // The frame just let go of a resting mouse, and here is where it rests: on YouTube's bar it
+    // gets the frame back at once.
+    const onOver = (e) => {
+      if (state === 'shown') return;
+      const stage = e.target?.closest?.('[data-stage]');
+      if (stage && onYouTubeBar(e, stage)) wake(e);
+    };
+    const offVideoClick = onVideoClick(({ menu }) => {
+      if (!menu) return;
+      heldUntil = performance.now() + VIDEO_MENU_HOLD_MS;
+      if (state !== 'shown') set('shown');
+      schedule();
+    });
     const onPointerDown = (e) => {
       // The video frame was ignoring the mouse: this click was meant for the video.
       const stage = e.target?.closest?.('[data-stage]');
-      if (state !== 'shown' && stage && !onYouTubeBar(e, stage)) toggleRef.current?.();
+      if (state !== 'shown' && stage && e.pointerType !== 'touch' && !onYouTubeBar(e, stage)) toggleRef.current?.();
       wake(e);
     };
     // Keyboard users see the controls while they use them (Tab, arrows…).
@@ -107,6 +129,7 @@ export function useFocusChrome(focusMode, togglePlay, { hold = false, hideAfter 
     const onFullscreen = () => { set('shown'); schedule(); };
     document.addEventListener('fullscreenchange', onFullscreen);
     window.addEventListener('pointermove', wake, { passive: true });
+    window.addEventListener('pointerover', onOver, { passive: true });
     window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('keydown', onKey, true);
     return () => {
@@ -114,6 +137,8 @@ export function useFocusChrome(focusMode, togglePlay, { hold = false, hideAfter 
       clearTimeout(armTimer);
       document.removeEventListener('fullscreenchange', onFullscreen);
       window.removeEventListener('pointermove', wake);
+      window.removeEventListener('pointerover', onOver);
+      offVideoClick();
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('keydown', onKey, true);
       clear();

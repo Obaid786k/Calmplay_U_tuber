@@ -67,7 +67,7 @@ export default function SleepTimerButton({ size = 38 }) {
     : 'Sleep timer';
 
   return (
-    <div ref={wrapRef} className="relative flex">
+    <div ref={wrapRef} className="np-sleep relative flex">
       <button
         ref={buttonRef}
         type="button"

@@ -37,6 +37,9 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        // Rare letters only (Vietnamese, Latin extended): downloaded when a title needs them, not
+        // by every install and update.
+        globIgnores: ['**/plus-jakarta-sans-{vietnamese,latin-ext,cyrillic-ext}-*.woff2'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
         // No runtimeCaching on purpose: API responses and video content are never cached.

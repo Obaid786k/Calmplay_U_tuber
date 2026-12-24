@@ -134,8 +134,10 @@ export function CinemaFilmLook() {
  */
 export function CinemaTopBar() {
   const { toggleFocus } = useUi();
+  const { current } = usePlayer();
   return (
     <header className="cinema-top">
+      <h1 className="sr-only">Cinema mode{current && !current.unresolved ? `: ${current.title}` : ''}</h1>
       <span className="cinema-logo chrome-fade cinema-enter" aria-label="Calmplay" role="img">
         <Logo size="sm" nameClassName="cinema-logo-name" />
       </span>

@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { act } from 'react';
 
 vi.mock('@/features/player/PlayerProvider', () => ({ usePlayer: () => ({ current: { id: 'abc' } }) }));
-vi.mock('@/features/settings/settingsRepo', () => ({ useSetting: () => [true] }));
+vi.mock('@/features/settings/settingsRepo', () => ({ useSetting: () => [resume] }));
+let resume = true;
 vi.mock('@/lib/leaveGuard', () => ({ allowLeave: vi.fn() }));
 
 const { default: UpdateCard } = await import('@/features/pwa/UpdateCard');
@@ -27,6 +28,10 @@ describe('UpdateCard (top of Settings)', () => {
     await act(async () => { setUpdateReady(true); });
     expect(card().textContent).toContain('Update available');
     expect(card().textContent).toContain('your video carries on');
+    // "Continue playing on reload" off (the default): it waits where it was, and the card says so.
+    resume = false;
+    await act(async () => { root.render(<UpdateCard key="again" />); });
+    expect(card().textContent).toContain('your place in the video is kept');
     await act(async () => { card().querySelector('button').click(); });
     expect(apply).toHaveBeenCalledWith(true);
     await act(async () => { setUpdateReady(false); });
